@@ -1,6 +1,6 @@
 """Upgrade the exact preceding source snapshot through the official DSH CLI.
 Uses temporary data, profile and local HTTP, never a personal DSH_HOME or an API key.
-Pass --base with the checked-out previous commit (1579736c...); new source is this checkout.
+Pass --base with the verified preceding release checkout; new source is this checkout.
 """
 import argparse
 from contextlib import contextmanager, closing
@@ -97,7 +97,9 @@ with tempfile.TemporaryDirectory(prefix='astrid-frid-upgrade-') as name:
         task=post(url,{'op':'calendar','action':'task_create','fields':{'title':'QA задача до обновления','date':'2027-01-03','time':'12:00','minutes':25,'done':False}})
     original_version,original_rows=snapshot()
     new=pack(ROOT,'new');install(new);after=versions(ROOT/'harness-plugins'); assert versions(modules)==after
-    assert all(before[p]!=after[p] for p in PLUGINS),(before,after)
+    changed=[p for p in PLUGINS if before[p]!=after[p]]
+    assert changed,(before,after)
+    # Unchanged package versions deliberately remain stable; local tarballs are still verified and installed.
     assert snapshot(list(original_rows))==(original_version,original_rows),'Install changed existing DB records'
     # Actual upgraded plugin route must reopen same existing data without duplicating it.
     with server(ROOT,'new') as url:
@@ -109,6 +111,6 @@ with tempfile.TemporaryDirectory(prefix='astrid-frid-upgrade-') as name:
     progress=bridge(ROOT,{'op':'agent','action':'study_progress','course':'study-1'})
     assert progress['grade_count']==1 and progress['average']==4,progress
     assert snapshot(list(original_rows))==(original_version,original_rows),'Read/reopen changed existing table records'
-    print('PASS: official DSH package upgrade,',len(before),'packages')
+    print('PASS: official DSH package upgrade,',len(before),'installed packages;',len(changed),'updated versions')
     print('DB user_version:',original_version,'unchanged existing tables:',len(original_rows),'integrity: ok; no duplicates')
     print(json.dumps({p:{'before':before[p],'after':after[p]} for p in PLUGINS},ensure_ascii=False))

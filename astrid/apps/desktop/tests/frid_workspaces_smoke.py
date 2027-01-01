@@ -35,6 +35,12 @@ with tempfile.TemporaryDirectory(prefix='astrid-frid-ui-') as tmp:
    def close(dialog=None):(dialog or p.locator('dialog[open]')).get_by_role('button',name='Закрыть',exact=True).click()
    def check_width():assert p.evaluate('document.documentElement.scrollWidth')<=p.viewport_size['width']+3
    screen('home')
+   for width in (1024,768,390):
+    p.set_viewport_size({'width':width,'height':844});check_width();screen('home-'+str(width))
+   p.get_by_role('button',name='Список разделов').click();assert p.locator('.frid-list').is_visible()
+   p.keyboard.press('Escape');assert not p.locator('.frid-list').is_visible()
+   p.set_viewport_size({'width':1440,'height':900})
+   p.evaluate('window.scrollTo(0,0)')
    go('Материалы');p.locator('.chips').get_by_role('button',name='＋ Заметка',exact=True).click()
    modal=p.locator('dialog[open]');modal.get_by_label('Название').fill('QA · заметка');modal.get_by_label('Текст').fill('Тестовый конспект для рабочего пространства');modal.get_by_role('button',name='Сохранить',exact=True).click();modal.wait_for(state='hidden')
    go('Материалы');p.get_by_role('button',name='QA · заметка',exact=False).last.wait_for();screen('files')
@@ -96,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='astrid-frid-ui-') as tmp:
    p.set_viewport_size({'width':390,'height':844});check_width();go('Обзор');check_width();screen('mobile-home')
    go('Астрид');check_width();screen('mobile-assistant')
    assert not errors,errors
-   print('PASS: home, local notes persistence, audio import/timestamp/download, image annotations, escaped document HTML, synthetic microphone capture, bookmarks, dictionary import/search/rating/undo, assistant draft/activity, SQLite backup, shelf export, plotter SVG, programs, 390px mobile.',flush=True)
+   print('PASS: home, local notes persistence, audio import/timestamp/download, image annotations, escaped document HTML, synthetic microphone capture, bookmarks, dictionary import/search/rating/undo, assistant draft/activity, SQLite backup, shelf export, plotter SVG, programs, 1440/1024/768/390px and mobile drawer.',flush=True)
    browser.close()
  finally:
   server.shutdown()

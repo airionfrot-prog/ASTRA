@@ -20,10 +20,12 @@
 
 Встроенная лаборатория «Почерк»: `harness-plugins/dsh-astrid-penlab/studio.html` можно открыть автономно, либо использовать штатный раздел Harness. Она не отправляет команды плоттеру.
 
-## FRID, функциональная приёмка и разработка
+## CURRENT Desktop / ORBIT Mobile, функциональная приёмка и разработка
 
-Действующий UI-контракт: [FRID](astrid/docs/design/ASTRID.md),
+Действующий UI-контракт: [CURRENT / ORBIT](astrid/docs/design/ASTRID.md), [выбранная композиция](astrid/docs/design/CURRENT-ORBIT.md),
 [независимая визуальная приёмка](astrid/docs/design/FRID-IMPECCABLE.md). Результаты реальной приёмки и
 ограничения целевого Windows-оборудования: [FRID-ACCEPTANCE](astrid/docs/FRID-ACCEPTANCE.md).
 Старый светлый UI kit сохранён для совместимости. Не переносите демонстрационные
 данные в рабочий профиль.
+
+Приёмка выбранного CURRENT/ORBIT: [CURRENT-ORBIT-ACCEPTANCE](astrid/docs/CURRENT-ORBIT-ACCEPTANCE.md).

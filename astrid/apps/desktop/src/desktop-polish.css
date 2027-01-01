@@ -262,3 +262,100 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(prefers-reduced-motion:no-preference){.frid-station.moving .frid-mascot{animation:pixel-mini-idle-float 5s ease-in-out infinite}}
 @keyframes pixel-mini-idle-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @media(max-width:620px){.frid-home-main{margin-top:24px}.frid-shell .frid-greeting{min-height:184px;gap:8px;padding-bottom:14px}.frid-mascot{width:104px;height:88px}.frid-home{padding-bottom:18px}}
+
+
+/* SELECTED FRID+ : CURRENT / Поток on desktop and tablet.
+   Runtime preview flag removed; the same components respond to CSS media queries. */
+:root{color-scheme:dark;--current-bg:#0d0e0e;--current-ink:#f5f5f5;--current-line:#3b3b3b;--current-muted:#aaa;--current-canvas:radial-gradient(ellipse at 87% -12%,#555 0%,#303030 21%,#1d1d1d 43%,transparent 73%),radial-gradient(ellipse at 5% 80%,#242424 0,transparent 58%),#101010}
+body{background:#0b0b0b;color:var(--current-ink)}
+.frid-shell{--frid-rail:64px;--frid-side:234px;--frid-radius:28px;gap:12px;padding:14px;min-height:100dvh;grid-template-columns:64px 234px minmax(0,1fr);align-items:start}
+.frid-shell .frid-rail{width:64px;border:1px solid #444;border-radius:34px;background:linear-gradient(180deg,#292929 0%,#151515 45%,#111 100%);height:calc(100dvh - 28px);top:14px;padding:12px 8px;box-shadow:0 12px 32px #0005}
+.frid-rail button{width:44px;height:44px;border-radius:50%;border:0;color:#b9b9b9;transition:background .16s ease,color .16s ease}
+.frid-rail button svg{width:22px;height:22px;stroke-width:2.1}
+.frid-rail button[aria-current=page]{background:#eee;color:#141414;box-shadow:0 2px 8px #0003}
+.frid-rail button[aria-current=page]::before{display:none}
+.frid-shell .frid-list{background:#151515;border:0;border-right:1px solid #383838;border-radius:0;height:calc(100dvh - 28px);top:14px;padding:15px 16px 14px 5px}
+.frid-list-brand{text-align:left;padding:7px 10px 24px}
+.frid-list-brand b{font-size:21px;letter-spacing:.14em;font-weight:680}
+.frid-list button.frid-list-primary{border-radius:24px;padding:12px 16px;margin-bottom:12px;color:#141414;background:#ededed}
+.frid-side-search{border-radius:18px;border-color:#393939;background:#1c1c1c;padding-inline:12px;min-height:39px}
+.frid-list-section{margin-top:22px;gap:2px}
+.frid-list-section>small{font-size:10px;letter-spacing:.11em;color:#a6a6a6}
+.frid-list-section button{border:0;border-radius:8px;min-height:40px;padding-inline:10px;font-size:13px}
+.frid-list-section button[aria-current=page]{background:#292929;color:#fff}
+.frid-shell .frid-panel{margin:0;border:1px solid #393939;border-radius:30px;background:var(--current-canvas);min-height:calc(100dvh - 28px);overflow:clip;box-shadow:0 16px 36px #0003}
+.frid-top{background:#171717b0;border:0;border-bottom:1px solid #ffffff0f;border-radius:30px 30px 0 0;padding:12px 28px;min-height:58px;backdrop-filter:blur(14px)}
+.frid-breadcrumb b{font-size:14px;color:#c1c1c1;font-weight:610;letter-spacing:.015em}
+.frid-top button.frid-utility{border-radius:20px;padding:8px 14px;background:#ffffff0b;border-color:#ffffff20}
+.frid-station .stationBody{max-width:1450px;padding-inline:clamp(20px,4vw,70px)}
+.frid-home-main{width:100%;margin:clamp(32px,8vh,84px) auto 0;max-width:940px}
+.frid-shell .frid-greeting{width:100%;min-height:clamp(192px,27vh,270px);display:grid;grid-template-columns:minmax(0,1.3fr) minmax(126px,.7fr);align-items:center;justify-items:start;gap:10px;background:transparent;border:0;padding:0 0 36px;text-align:left}
+.frid-greeting h1{grid-column:1;grid-row:1;max-width:12ch;font-size:clamp(42px,5.25vw,77px);line-height:.98;font-weight:680;letter-spacing:-.07em;text-wrap:balance;color:#fafafa}
+.frid-greeting .frid-mascot{grid-column:2;grid-row:1;width:min(100%,240px);height:auto;justify-self:center;filter:drop-shadow(0 22px 24px #0007)}
+.frid-composer{width:100%;border:1px solid #797979;border-radius:34px;padding:14px 21px 13px;background:linear-gradient(140deg,#323232,#212121 67%);grid-template-rows:minmax(80px,auto) 44px;box-shadow:inset 0 1px 0 #ffffff20,0 16px 45px #0003}
+.frid-composer textarea{font-size:16px;min-height:72px;padding:9px 5px;color:#f5f5f5}
+.frid-composer textarea::placeholder{color:#c1c1c1}
+.frid-composer-tools{border:0;padding:0;gap:12px}
+.frid-composer-tools .frid-open-agent{background:#373737;border:1px solid #545454;border-radius:22px;padding:10px 16px;font-weight:650}
+.frid-composer-tools .frid-send{width:43px;height:43px;border-radius:50%;background:#fafafa;color:#151515}
+.frid-composer-tools button:not(.frid-open-agent,.frid-send){border-radius:50%;width:40px;height:40px;background:#343434}
+.frid-resume{background:none;border:0;border-bottom:1px solid #555;border-radius:0;padding:18px 0;margin-top:18px}
+.frid-station .lineTitle{margin-top:34px;padding-bottom:10px;border-bottom:1px solid #3e3e3e}
+.frid-station .lineTitle small{font-size:12px;font-weight:650;letter-spacing:.09em;color:#d0d0d0}
+.frid-station .tiles{gap:0;grid-template-columns:repeat(3,minmax(0,1fr));border-top:0;border-bottom:1px solid #3d3d3d}
+.frid-station .tile{border:0;border-right:1px solid #3d3d3d;background:transparent;border-radius:0;min-height:150px;box-shadow:none;padding:0 14px}
+.frid-station .tile:nth-child(3n){border-right:0}
+.frid-station .tileMeta{border:0;padding:12px 0 6px}
+.frid-station .tileLabel{padding:9px 0;gap:8px}
+.frid-station .tileLabel h2{font-size:20px;letter-spacing:-.025em;font-weight:640}
+.frid-station .tileActions{border:0;padding:10px 0;background:none}
+.frid-station .tileActions button{border-radius:8px}
+/* Calendar and working tools retain meaningful control/record boundaries. */
+.workbench{--line:#444}
+.workbench .rail{border-bottom:1px solid #444!important;border-radius:0;background:transparent;gap:8px}
+.workbench .rail button[aria-current=page]{background:#ededed;color:#171717;border-radius:12px}
+.workbench .sheet{background:transparent!important;border-bottom:1px solid #444!important}
+.workbench .canvas textarea{background:#242424;border:1px solid #525252;border-radius:20px}
+:is(button,input,textarea,select):focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(max-width:1180px){.frid-shell{grid-template-columns:60px 205px minmax(0,1fr);gap:10px}.frid-shell .frid-rail{width:60px}.frid-station .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.frid-station .tile:nth-child(3n){border-right:1px solid #3d3d3d}.frid-station .tile:nth-child(2n){border-right:0}}
+@media(max-width:880px){.frid-shell{grid-template-columns:54px minmax(0,1fr);padding:9px;gap:9px}.frid-shell .frid-rail{width:54px;height:calc(100dvh - 18px);top:9px;padding:9px 5px}.frid-shell .frid-list{border-radius:20px;left:72px;top:9px;bottom:9px;height:auto;padding:14px;background:#151515}.frid-top{padding:9px 14px}}
+@media(max-width:620px){.frid-shell{grid-template-columns:minmax(0,1fr);padding:5px 5px calc(66px + env(safe-area-inset-bottom));gap:5px}.frid-shell .frid-rail{width:auto;height:56px;inset:auto 5px 5px;border-radius:30px;padding:5px 9px}.frid-rail button{width:36px;height:36px}.frid-shell .frid-list{top:60px;left:5px;bottom:66px}.frid-shell .frid-panel{min-height:calc(100dvh - 74px);border-radius:20px}.frid-top{min-height:51px;border-radius:20px 20px 0 0;padding:8px 10px}.frid-station .stationBody{padding-inline:13px}.frid-home-main{margin-top:26px}.frid-shell .frid-greeting{grid-template-columns:minmax(0,1fr) minmax(82px,.46fr);min-height:160px;padding-bottom:20px;gap:2px}.frid-greeting h1{font-size:clamp(29px,9vw,42px)}.frid-composer{border-radius:26px;padding:11px 12px;grid-template-rows:minmax(64px,auto) 38px}.frid-composer textarea{font-size:14px;min-height:60px}.frid-composer-tools{gap:6px}.frid-composer-tools .frid-open-agent{padding:7px 12px}.frid-composer-tools .frid-send{width:36px;height:36px}.frid-station .tiles{grid-template-columns:1fr}.frid-station .tile{border-right:0!important;border-bottom:1px solid #3d3d3d;padding:0 7px;min-height:120px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:0.01ms!important;transition:none!important}}
+@media print{.frid-shell .frid-panel{background:white;color:black;border:0;box-shadow:none}}
+
+/* Keep selected action legible during hover and reduce horizontal clipping
+   in actual workbench content. Tablet still uses the CURRENT composition. */
+.frid-rail button[aria-current=page]:hover:not(:disabled){background:#eee;color:#141414}
+.frid-shell .workbench .rail{border-bottom-color:#393939!important}
+.frid-shell .workbench .rail button[aria-current=page]{background:#ededed;color:#171717}
+@media(min-width:621px) and (max-width:880px){
+ .frid-station .stationBody{padding-inline:clamp(16px,3vw,30px)}
+ .frid-shell .frid-greeting{min-height:220px}
+ .frid-greeting h1{font-size:clamp(37px,7vw,54px)}
+}
+@media(max-width:620px){
+ /* Compact ORBIT phone: centered Pixel Mini, one soft orbit, compact
+    composer, floating bottom rail. Same production React state/actions. */
+ body{background:#101113}
+ .frid-shell{grid-template-columns:minmax(0,1fr);padding:6px 6px calc(66px + env(safe-area-inset-bottom));gap:6px}
+ .frid-shell .frid-rail{inset:auto 8px 8px;height:51px;border-radius:27px;padding:4px 7px;background:linear-gradient(160deg,#2c2d33,#1b1c21 44%,#18191d)}
+ .frid-shell .frid-nav{gap:2px}.frid-rail button{width:37px;height:37px}
+ .frid-rail button svg{width:18px;height:18px}
+ .frid-shell .frid-list{left:8px;top:60px;bottom:66px;width:min(280px,calc(100vw - 16px));height:auto;border-radius:19px;border:1px solid #393a41;background:#191a1f}
+ .frid-shell .frid-panel{border-radius:19px;min-height:calc(100dvh - 72px);background:radial-gradient(ellipse 75% 46% at 50% 24%,#33343c 0%,#26272d 32%,#1b1c21 63%,#141518 100%)}
+ .frid-top{border-radius:19px 19px 0 0;padding:10px;min-height:50px}
+ .frid-station .stationBody{padding-inline:12px}
+ .frid-home-main{margin-top:16px;max-width:100%}
+ .frid-shell .frid-greeting{width:100%;min-height:210px;position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:8px 0 16px;gap:8px}
+ .frid-greeting::before{content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:44%;width:98%;height:185px;transform:translate(-50%,-50%) rotate(-12deg);border-radius:50%;background:radial-gradient(ellipse at 50% 52%,#eeeeff28 0%,#a7aab51b 40%,#7f82900d 65%,transparent 73%);box-shadow:0 -4px 36px #a5a9c01f,inset 0 0 45px #a2a3b210;filter:blur(7px)}
+ .frid-greeting::after{content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:46%;width:86%;height:115px;transform:translate(-50%,-50%) rotate(-12deg);border-radius:50%;border:1px solid #e8eaf324;box-shadow:0 0 20px #dadef526,inset 0 0 22px #dadef50e;filter:blur(2px);opacity:.82}
+ .frid-greeting .frid-mascot{width:128px;height:110px;filter:drop-shadow(0 11px 18px #0007)}
+ .frid-greeting h1{max-width:none;font-size:32px;line-height:1.04;letter-spacing:-.055em}
+ .frid-composer{margin-top:0;padding:10px 12px 8px;border-radius:24px;grid-template-rows:minmax(62px,auto) 42px;border-color:#64656e;background:linear-gradient(145deg,#2f3035eb,#24252be8)}
+ .frid-composer textarea{font-size:14px;min-height:65px}
+ .frid-composer-tools .frid-open-agent{padding:7px 12px;background:none;border:0}
+ .frid-composer-tools button.frid-send{width:36px;height:36px}
+ .frid-home{padding-bottom:20px}
+ .frid-station .tiles{gap:9px}
+}
+@media(prefers-reduced-motion:reduce){.frid-greeting::before,.frid-greeting::after{animation:none}}

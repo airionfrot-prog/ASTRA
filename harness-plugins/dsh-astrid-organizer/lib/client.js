@@ -213,6 +213,38 @@ function AstridCalendarFactory(React,requestOverride){
 .calx .cx-day.selected{background:#ebebeb;border-color:#303030;border-radius:0}
 .calx .cx-day:hover:not(.selected){background:#242424;border-color:#303030}
 .calx .cx-day-number{border-radius:0!important}
+
+/* CURRENT desktop / ORBIT compact mobile; one quiet grid, no event rails. */
+.calx{--c-panel:#1d1d1d;--c-border:#444;--c-surface:#151515;--c-muted:#bababa}
+.calx .cx-title{font-size:clamp(34px,4vw,48px);font-weight:650;letter-spacing:-.05em}
+.calx .cx-body{border-color:#565656;border-radius:25px;background:#1b1b1bd9;box-shadow:0 12px 45px #0002}
+.calx .cx-main,.calx .cx-aside{background:#1b1b1b}
+.calx .cx-aside{border-left-color:#4b4b4b}
+.calx .cx-segment{border:1px solid #444;border-radius:24px;background:#131313;padding:4px;gap:2px}
+.calx .cx-segment button{border-radius:18px!important;padding:6px 12px}
+.calx :is(.cx-controls,.cx-zonebar,.cx-actions,.cx-assistant) button{border-radius:20px!important}
+.calx :is(input:not([type=checkbox]),select){border-radius:18px}
+.calx .cx-day,.calx .cx-day.outside{background:#242424;border-color:#414141}
+.calx .cx-day.selected{background:#efefef;color:#171717;border-color:#fff}
+.calx .cx-event-block,.calx .cx-event-block.task{border-left:0!important}
+.calx .cx-modal{border-radius:24px;background:#202020}
+.calx .cx-body:has(.cx-timeline){grid-template-columns:1fr}
+.calx .cx-body:has(.cx-timeline) .cx-aside{border-left:0;border-top:1px solid #444}
+@container(max-width:850px){.calx .cx-body{grid-template-columns:1fr}.calx .cx-aside{border-left:0;border-top:1px solid #414141}}
+@container(max-width:540px){
+ .calx{--c-panel:#1d1e22;--c-border:#44454a;--c-surface:#17181b}
+ .calx .cx-title{font-size:31px}
+ .calx .cx-body{background:#1d1e22;border-color:#45464a;border-radius:20px}
+ .calx .cx-main,.calx .cx-aside{background:#1d1e22}
+ .calx .cx-month{gap:0}
+ .calx .cx-day:not(.selected){background:#232428}
+ .calx .cx-day.selected{background:#f0f0f0;color:#171717}
+ .calx .cx-day{min-height:62px}
+ .calx .cx-segment{padding:3px;gap:2px}
+ .calx .cx-segment button{padding:6px 7px;min-height:31px}
+ .calx .cx-zonebar{gap:8px}
+ .calx .cx-zones input{width:125px;max-width:100%}
+}
 @media(prefers-reduced-motion:reduce){.calx *{transition:none!important}}
 `;
  function Calendar({selected,onSelected,createSignal=0,transfer,searchQuery='',requestedMode,requestSignal=0,bot}){

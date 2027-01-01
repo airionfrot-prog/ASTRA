@@ -77,9 +77,9 @@ def main():
                 page.goto('http://127.0.0.1:'+str(server.server_port),wait_until='networkidle')
                 page.get_by_role('heading',name='Чем займёмся?').wait_for()
                 assert page.locator('.frid-mascot').evaluate('(img)=>img.complete && img.naturalWidth>0')
-                page.get_by_role('button',name='Открыть · Планер').wait_for()
+                page.locator('.frid-rail').get_by_role('button',name='Календарь',exact=True).wait_for()
                 page.screenshot(path=str(OUT/'desktop-home.png'),full_page=False)
-                page.get_by_role('button',name='Открыть · Планер').click()
+                page.locator('.frid-rail').get_by_role('button',name='Календарь',exact=True).click()
                 page.locator('.calCell').first.wait_for()
                 assert page.locator('.frid-rail button[aria-current=page]').get_attribute('aria-label')=='Календарь'
                 page.locator('.calInspector').get_by_text('Демо: лекция по биологии').wait_for()
@@ -129,7 +129,7 @@ def main():
                 cal.get_by_role('button',name='День',exact=True).click()
                 cal.get_by_role('button',name='06:00–07:30 Демо: лекция по биологии Аудитория 3-06').wait_for()
                 # Persisted task and zone after browser reload.
-                page.reload(wait_until='networkidle');page.get_by_role('button',name='Открыть · Планер').click()
+                page.reload(wait_until='networkidle');page.locator('.frid-rail').get_by_role('button',name='Календарь',exact=True).click()
                 cal=page.locator('.astridCalendar')
                 # The FRID calendar restores the selected view and does not
                 # duplicate Day records in the inspector. Verify persistence there

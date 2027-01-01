@@ -104,3 +104,27 @@
 .warn{border:0;background:transparent;padding:0;color:#d2d2d2}
 @media(max-width:900px){.overview-grid,.grid,.notegrid{grid-template-columns:1fr}.card{padding:20px}.cover{padding:25px}.cover h2{font-size:32px}.top{margin:27px 0 17px}.nav{gap:15px}.overview-grid .cover{min-height:245px}}
 @media(max-width:530px){.top{margin:22px 0 17px}.nav{gap:14px;margin-bottom:17px}.pen .nav button{min-width:auto;padding:10px 3px 12px}.card{padding:17px}.cover{padding:20px;gap:25px}.cover h2{max-width:100%;font-size:26px}.cover p{max-width:100%;font-size:14px}.cover svg.cover-art{opacity:.13;width:45%}.overview-grid .cover button{white-space:normal}.pen .metricgrid{gap:12px}.metricgrid .num{font-size:29px}.metricgrid>div>span:last-child{font-size:12px}.mast-name{font-size:12px}}
+
+/* CURRENT desktop / compact ORBIT phone: selected ASTRID workspace style.
+   The editing canvas, scan pixels, paper preview and plotter paths stay unchanged. */
+:host{--base:#0d0e0e;--surface:#181818;--panel:#1d1d1d;--raised:#292929;--line:#3b3b3b;--line-soft:#343434;--text:#f5f5f5;--sub:#bcbcbc;--dim:#a6a6a6;--white:#eee}
+.pen{background:radial-gradient(ellipse at 86% -12%,#3f3f3f 0,#262626 22%,#181818 46%,transparent 73%),#111;min-height:100vh;padding-bottom:34px}
+.mast{background:#171717b8;border-bottom-color:#393939;min-height:58px;backdrop-filter:blur(12px)}
+.top{margin:38px 0 24px}.pen h1{font-size:clamp(30px,4.2vw,49px);font-weight:680;letter-spacing:-.05em;line-height:1.04}.subtitle{font-size:15px;color:var(--sub)}
+.nav{display:flex;align-items:center;gap:4px;padding:4px;margin:0 0 24px;background:#1f1f1f;border:1px solid #444;border-radius:26px;overflow:auto;scrollbar-width:thin;width:max-content;max-width:100%}
+.pen .nav button{min-width:76px;border:0;border-bottom:0;border-radius:22px;padding:10px 18px;font-size:13px;font-weight:580;color:#b9b9b9;background:transparent}
+.pen .nav button.active,.pen .nav button.active:hover{background:#eee;color:#151515;font-weight:650;border:0;box-shadow:0 2px 6px #0002}
+.pen .nav button:not(.active):hover{background:#303030;color:#fff;border:0}
+.grid,.notegrid{gap:16px}.card{background:#191919e8;border-color:#393939;border-radius:22px;padding:25px;box-shadow:none}.card h2:not(.cover h2){font-size:23px;font-weight:650;letter-spacing:-.034em}
+.cover{background:radial-gradient(ellipse at 86% 20%,#353535 0,transparent 58%),#1b1b1b;min-width:0;padding:34px}.cover:before{display:none}.cover h2{font-size:clamp(28px,3.8vw,42px);font-weight:680;letter-spacing:-.05em}.cover p{line-height:1.5;color:var(--sub)}
+.pen .accent,.pen button.lightbtn{border-radius:24px;padding:10px 17px;background:#eee;border-color:#eee;color:#141414}
+.pen input:not([type=range]):not([type=checkbox]),.pen select,.pen textarea{border-radius:12px;background:#202020;border-color:#414141}
+.pen button:focus-visible,.pen input:focus-visible,.pen select:focus-visible,.pen textarea:focus-visible{outline:2px solid #f0f0f0;outline-offset:2px}
+@media(max-width:700px){
+ .pen{padding:0 12px 24px;background:radial-gradient(ellipse at 52% 7%,#3b3b3b 0,#242424 26%,#171717 54%,transparent 75%),#111}
+ .mast{min-height:48px;margin:0 -12px;padding:10px 12px}.mast .local{font-size:11px}.top{margin:23px 0 15px}.pen h1{font-size:clamp(28px,7vw,34px);line-height:1.09;letter-spacing:-.045em}.subtitle{font-size:13px;color:var(--sub)}
+ .nav{width:100%;margin-bottom:16px;border-radius:22px;padding:3px;gap:3px}.pen .nav button{min-width:0;flex:1 1 0;padding:9px 5px;border-radius:18px;font-size:12px;white-space:nowrap}
+ .grid,.notegrid,.overview-grid{gap:10px;grid-template-columns:minmax(0,1fr)}.card{padding:17px;border-radius:17px}.cover{padding:20px;gap:19px}.overview-grid .cover{min-height:230px}.cover h2{max-width:100%;font-size:29px;letter-spacing:-.04em}.cover p{max-width:100%;font-size:14px}.cover .row{flex-wrap:wrap;gap:6px}.cover svg.cover-art{display:none}.library-panel{gap:12px}
+ .pen .accent,.pen button.lightbtn{padding:9px 13px;border-radius:20px}.card h2:not(.cover h2){font-size:20px}.pen .metricgrid{gap:8px}
+}
+@media(prefers-reduced-motion:reduce){.pen *{transition:none!important;animation:none!important}}

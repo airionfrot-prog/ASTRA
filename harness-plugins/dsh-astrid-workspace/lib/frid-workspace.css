@@ -73,3 +73,213 @@ html body .wsLab .goRibbon .goTabs button{flex:0 0 auto;white-space:nowrap;overf
 html body .wsLab .goGrid td input:not([type=checkbox]):not([type=range]){background:transparent!important;border:0!important;box-shadow:none;padding:6px;border-radius:0}
 html body .wsLab .goGrid td{padding:0}
 html body .wsLab .stage:not(.awEditing){background:radial-gradient(ellipse at 68% 3%,#ffffff04,transparent 65%)}
+
+/* FRID+ CURRENT («Поток») — graphite mesh and quiet app-owned controls.
+   ORBIT mobile rules below are based on the available panel width. No paper,
+   slide contents, spreadsheet cell colors, or third-party editor payload changes. */
+html body .wsLab{
+ --aw-bg:#101010;--aw-ink:#f6f6f6;--aw-muted:#bcbcbc;--aw-line:#424242;
+ --aw-surface:#1b1b1b;--aw-field:#262626;--aw-action:#eaeaea;
+ --accent:#f2f2f2;--ar:#f1f1f1;
+ background:radial-gradient(ellipse at 87% -12%,#494949 0%,#303030 21%,#1d1d1d 43%,transparent 73%),radial-gradient(ellipse at 5% 80%,#242424 0,transparent 58%),var(--aw-bg);
+ color:var(--aw-ink);color-scheme:dark;isolation:isolate;
+}
+html body .wsLab .stage:not(.awEditing){background:transparent}
+html body .wsLab .stage{padding:clamp(20px,3.8cqw,42px) clamp(18px,4cqw,46px);gap:clamp(20px,2.4cqw,32px)}
+html body .wsLab .stage>header{align-items:center;justify-content:space-between;gap:12px;padding:3px 0 2px}
+html body .wsLab .stage>header h1{font-size:clamp(36px,4.7cqw,57px);font-weight:680;line-height:1.04;letter-spacing:-.05em;max-width:100%;overflow-wrap:normal}
+html body .wsLab h2{color:#f3f3f3;font-size:clamp(20px,2.2cqw,26px);font-weight:630;letter-spacing:-.035em;margin:0}
+html body .wsLab :is(small,.muted){color:var(--aw-muted)}
+html body .wsLab :is(button,input,textarea,select,.upload,summary){transition:background .15s ease,color .15s ease,border-color .15s ease;line-height:1.35}
+/* Primary actions are capsules; ordinary editor toggles and text fields remain compact. */
+html body .wsLab :is(button.white,.upload,.au-bright){border-radius:24px;padding:10px 17px;min-height:40px}
+html body .wsLab button:not(.awColorWell):not(.white){background:#ffffff08;color:#ededed}
+html body .wsLab button:not(.awColorWell):not(.white):hover:not(:disabled),html body .wsLab .upload:hover{background:#ffffff13}
+html body .wsLab button.white:hover:not(:disabled){background:#fff!important;color:#111!important;border-color:#fff!important}
+html body .wsLab button:disabled{opacity:.42;cursor:not-allowed}
+html body .wsLab :is(input:not([type=checkbox],[type=range],[type=file]),textarea,select){background:#222;border-color:#484848;color:#f0f0f0;border-radius:11px}
+html body .wsLab :is(input,textarea)::placeholder{color:#aaa;opacity:1}
+html body .wsLab .notice{background:#242424;color:#eee;border:1px solid #626262;border-radius:16px;box-shadow:0 7px 20px #0002}
+html body .wsLab dialog{background:#212121;border-color:#595959;border-radius:25px;padding:clamp(16px,3cqw,27px);box-shadow:0 16px 45px #0005}
+/* Single navigation band; one active capsule, no separate framed cards. */
+html body .wsLab.wsLab nav.awGlobalNav{align-items:center;gap:5px;padding:0 0 13px!important;margin:0!important;border-bottom:1px solid #ffffff19!important;scrollbar-width:thin;scrollbar-color:#555 transparent}
+html body .wsLab.wsLab nav.awGlobalNav button{background:transparent!important;color:#c6c6c6!important;border:1px solid transparent!important;border-radius:21px!important;padding:9px 13px!important;min-height:39px!important}
+html body .wsLab.wsLab nav.awGlobalNav button.white{background:#f0f0f0!important;color:#171717!important;border-color:#f0f0f0!important;font-weight:650!important}
+html body .wsLab.wsLab nav.awGlobalNav button:hover:not(:disabled):not(.white){background:#ffffff0b!important;color:#fff!important}
+/* Workspace home/library: two working areas separated by space and fine rules. */
+html body .wsLab .board{gap:clamp(18px,4cqw,44px);grid-template-columns:minmax(0,1.35fr) minmax(210px,.92fr);align-items:start}
+html body .wsLab .board>.card{border:0;border-radius:0;background:transparent;padding:0;gap:14px;min-width:0}
+html body .wsLab .board>.card+.card{border-left:1px solid #ffffff19;padding-left:clamp(16px,3cqw,30px)}
+html body .wsLab .board>.card>.between{gap:8px;align-items:center}
+html body .wsLab .board>.card>.between .upload{padding:8px 14px;min-height:36px;background:#ffffff0e;border-color:#ffffff20;white-space:nowrap}
+html body .wsLab .launcher{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 17px;border-top:1px solid #ffffff18}
+html body .wsLab .launcher button.tool{min-height:66px!important;padding:13px 10px 13px 2px;gap:4px;background:transparent!important;border:0!important;border-bottom:1px solid #ffffff17!important;border-radius:0!important;align-items:start;justify-content:center;text-align:left}
+html body .wsLab .launcher button.tool:hover:not(:disabled){background:#ffffff08!important}
+html body .wsLab .launcher button.tool strong{font-size:17px;font-weight:630;letter-spacing:-.02em;color:#f1f1f1}
+html body .wsLab .launcher button.tool small{font-size:12px;color:#b8b8b8}
+html body .wsLab .entry:not(.tab){padding:12px 4px;border-bottom-color:#ffffff18}
+html body .wsLab .entry:not(.tab):hover:not(:disabled){background:#ffffff07}
+html body .wsLab .board .card button:not(.tool,.entry,.white){border-radius:18px;min-height:36px}
+html body .wsLab .hero{border:0;border-bottom:1px solid #ffffff22;border-radius:0;background:none;padding:0 0 22px}
+/* Document tabs, Web Note controls, and file inspector. */
+html body .wsLab .tabs{flex-wrap:nowrap;overflow-x:auto;min-width:0;max-width:100%;scrollbar-width:thin;gap:6px;padding:2px 0}
+html body .wsLab .tab{flex:0 0 auto;min-width:0;max-width:230px;border-radius:20px;background:#ffffff0c;border:1px solid #ffffff12}
+html body .wsLab .tab button{border:0;background:transparent!important;color:inherit!important;max-width:190px}
+html body .wsLab .tab.selected{color:#151515;background:#eee;border-color:#eee}
+html body .wsLab .tab.selected button{color:#151515!important}
+html body .wsLab .tab button:hover{background:#ffffff18!important}
+html body .wsLab .pane:not(:has(.goEdit,.awWriter,.nativeDeck)){border:1px solid #ffffff24;background:#17171791;border-radius:22px;padding:clamp(14px,2.3cqw,24px);gap:14px;box-shadow:0 14px 32px #0002}
+html body .wsLab .pane .row input{min-width:0;flex:1 1 144px}
+html body .wsLab .pane .row button.white{min-height:38px}
+html body .wsLab .ws-browser-note{font-size:14px;line-height:1.5;color:#c1c1c1;max-width:80ch}
+/* Real Office toolbars remain dense and accessible; no styling of file contents. */
+html body .wsLab.awStudio{background:radial-gradient(ellipse at 85% -25%,#3a3a3a,transparent 65%),#121212}
+html body .wsLab.awStudio .stage{padding:8px 13px;gap:8px;max-width:none}
+html body .wsLab.awStudio nav.awGlobalNav{padding-bottom:6px!important}
+html body .wsLab.awStudio nav.awGlobalNav button{min-height:34px!important;padding:7px 12px!important;font-size:13px!important}
+html body .wsLab .goRibbon,html body .wsLab .nativeDeck .goRibbon{border:1px solid #ffffff20;background:#1a1a1a;border-radius:16px;min-width:0;box-shadow:none}
+html body .wsLab .goRibbon .goBands{background:#222;border-radius:0;gap:2px;scrollbar-width:thin;border-top:1px solid #ffffff0f}
+html body .wsLab .goRibbon .goTabs{gap:3px;padding:5px 8px;min-width:0;scrollbar-width:thin;scrollbar-color:#555 transparent}
+html body .wsLab .goRibbon .goTabs button{border-radius:20px!important;border:1px solid transparent!important;white-space:nowrap;background:transparent!important;color:#c6c6c6!important;min-height:32px!important}
+html body .wsLab .goRibbon .goTabs button.live,html body .wsLab .goRibbon .goTabs button[aria-pressed=true]{background:#eee!important;color:#151515!important;border-color:#eee!important}
+html body .wsLab .goRibbon .goTabs button:not(.live):hover:not(:disabled){background:#ffffff12!important;color:#fff!important}
+html body .wsLab .goRibbon .goBands .ribbon-group{padding-inline:7px;border-right-color:#ffffff14}
+html body .wsLab .goRibbon .goBands .ribbon-group-label{color:#b6b6b6;font-size:11px;letter-spacing:0}
+html body .wsLab .goRibbon .goBands button:not(.awColorWell){border-radius:10px;background:#353535;color:#eee}
+html body .wsLab .goRibbon .goBands button[aria-pressed=true]:not(.awColorWell){background:#eee!important;color:#151515!important}
+html body .wsLab .goRibbon .goBands button.white:not(.awColorWell){background:#eee!important;color:#151515!important}
+html body .wsLab .goRibbon .awLabel{min-width:0;max-width:100%;gap:5px}
+html body .wsLab .goRibbon .awLabel button{border-radius:20px;background:#ffffff0a;color:#eee}
+html body .wsLab .awWriterTop{padding:5px 3px;background:transparent;gap:5px}
+html body .wsLab .awWriterTop :is(button,summary,.upload){border-radius:18px;min-height:32px}
+html body .wsLab .awWriterTop button.chosen{background:#eee!important;color:#151515!important}
+html body .wsLab .awWriterMore{border-color:#5a5a5a;border-radius:18px;background:#202020;box-shadow:0 13px 32px #0005}
+html body .wsLab .awWriterFrame{border-radius:10px;background:#1c1c1c}
+html body .wsLab .nativeDeck .nativeInspector{background:#1b1b1b;border:1px solid #ffffff1b;border-radius:16px}
+html body .wsLab .nativeDeck .nativeFields{background:transparent}
+html body .wsLab .nativeDeck .goFilm{background:#181818;border-radius:14px}
+html body .wsLab .nativeDeck .goFilm button.awThumb.isCurrent{border:2px solid #eee!important;background:#292929;color:#eee!important}
+/* Audio: one transport panel, the three working areas divided without nested cards. */
+html body .wsLab .au-studio{--ar:#eee;gap:15px}
+html body .wsLab .vo .au-head{gap:14px;align-items:start}
+html body .wsLab .vo .au-head .au-title{flex:1 1 240px;min-width:0}
+html body .wsLab .vo .au-title>input:first-of-type{background:transparent!important;border:1px solid transparent!important;font-size:clamp(29px,4.4cqw,48px);font-weight:680;letter-spacing:-.045em;padding:3px 0 7px;line-height:1.1}
+html body .wsLab .vo .au-title>input:first-of-type:focus{border-color:#777!important;border-radius:10px}
+html body .wsLab .vo .au-title .au-tools{align-items:center;gap:8px}
+html body .wsLab .vo .au-title .au-tools input{max-width:220px;background:#ffffff09!important;border-color:#ffffff22!important;border-radius:16px;padding:7px 11px}
+html body .wsLab .vo .au-head>.au-tools{justify-content:flex-end;align-content:flex-start}
+html body .wsLab .vo .au-tools button{border-radius:20px;background:#ffffff0c;border:1px solid #ffffff1c;color:#eee;min-height:37px}
+html body .wsLab .vo .au-transport{background:linear-gradient(145deg,#2c2c2c,#202020 75%);border:1px solid #ffffff2a;border-radius:27px;padding:20px;box-shadow:0 13px 30px #0003;gap:16px}
+html body .wsLab .vo .au-time strong{font-size:clamp(29px,3.5cqw,43px);font-weight:450;color:#f7f7f7}
+html body .wsLab .vo .au-time small{color:#c3c3c3!important;font:12px/1.35 "Segoe UI",sans-serif;letter-spacing:0!important}
+html body .wsLab .vo .au-controls button.au-play{border-radius:50%;width:43px;height:43px;min-height:43px;background:#393939}
+html body .wsLab .vo .au-controls button.au-bright{border-radius:23px;padding:11px 17px;min-height:43px;background:#eee!important;color:#151515!important}
+html body .wsLab .vo .au-grid{grid-template-columns:1.05fr 1.15fr .85fr;gap:clamp(12px,2cqw,20px);align-items:stretch}
+html body .wsLab .vo .au-panel{border:0;border-radius:0;padding:4px 0 0;background:transparent;min-height:clamp(230px,44vh,480px);box-shadow:none;gap:12px}
+html body .wsLab .vo .au-panel+.au-panel{border-left:1px solid #ffffff20;padding-left:clamp(12px,2cqw,20px)}
+html body .wsLab .vo .au-panel h3{font-size:21px;font-weight:630;letter-spacing:-.035em;color:#f4f4f4}
+html body .wsLab .vo .au-panel .au-row{border:0;padding:0;gap:7px}
+html body .wsLab .vo .au-panel .au-hint{color:#bbb;line-height:1.55}
+html body .wsLab .vo .au-panel button:not(.vo-step),html body .wsLab .vo .au-panel input{border-radius:13px}
+html body .wsLab .vo .au-ask{background:linear-gradient(140deg,#2c2c2c,#212121 75%);border:1px solid #666;border-radius:26px;padding:9px 12px;box-shadow:0 10px 32px #0003}
+html body .wsLab .vo .au-ask input{background:transparent!important;border-color:transparent!important;padding:9px 4px;min-width:64px}
+html body .wsLab .vo .au-ask button{border-radius:20px;min-height:38px}
+html body .wsLab .vo .au-consent{background:#242424;border-color:#5b5b5b;border-radius:22px}
+html body .wsLab .vo .au-warn{background:#292929;border-color:#5c5c5c;border-radius:15px}
+/* Desktop narrow panes turn into a stacked work area before text gets clipped. */
+@container(max-width:850px){
+ html body .wsLab .stage{padding:19px;gap:22px}
+ html body .wsLab .board{grid-template-columns:minmax(0,1fr);gap:27px}
+ html body .wsLab .board>.card+.card{border-left:0;border-top:1px solid #ffffff24;padding:20px 0 0}
+ html body .wsLab .vo .au-grid{grid-template-columns:minmax(0,1fr)}
+ html body .wsLab .vo .au-panel{min-height:230px}
+ html body .wsLab .vo .au-panel+.au-panel{border-left:0;border-top:1px solid #ffffff20;padding:17px 0 0}
+ html body .wsLab .goRibbon .awLabel{grid-area:1/1/2/3;justify-content:space-between;padding:5px 8px}
+ html body .wsLab .goRibbon .goTabs{grid-area:2/1/3/3;width:100%;box-sizing:border-box}
+ html body .wsLab .goRibbon .goBands{grid-area:3/1/4/3;max-width:100%}
+}
+/* ORBIT mobile: compact navigation and transport; horizontal editor toolbar scrolling
+   preserves every command. File contents keep their original rendering. */
+@container(max-width:540px){
+ html body .wsLab .stage{padding:12px;gap:16px}
+ html body .wsLab .stage>header{gap:9px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+ html body .wsLab .stage>header h1{font-size:clamp(30px,8.5cqw,36px);line-height:1.08;letter-spacing:-.05em}
+ html body .wsLab h2{font-size:20px}
+ html body .wsLab .stage>header button.white{padding:8px 13px;min-height:38px;font-size:12px}
+ html body .wsLab.wsLab nav.awGlobalNav{gap:4px;padding-bottom:8px!important}
+ html body .wsLab.wsLab nav.awGlobalNav button{font-size:13px!important;padding:7px 11px!important;min-height:38px!important}
+ html body .wsLab .board{gap:20px}
+ html body .wsLab .board>.card{gap:9px}
+ html body .wsLab .board>.card+.card{padding-top:16px}
+ html body .wsLab .launcher{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+ html body .wsLab .launcher button.tool{min-height:56px!important;padding:9px 2px!important;gap:3px}
+ html body .wsLab .launcher button.tool strong{font-size:15px}
+ html body .wsLab .launcher button.tool small{font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+ html body .wsLab .entry:not(.tab){padding-block:11px;min-height:42px}
+ html body .wsLab .pane:not(:has(.goEdit,.awWriter,.nativeDeck)){border-radius:18px;padding:11px;gap:11px}
+ html body .wsLab .pane .row input{flex:1 1 100%;width:100%}
+ html body .wsLab .pane textarea{min-height:200px}
+ html body .wsLab .ws-browser-note{font-size:13px;line-height:1.45}
+ html body .wsLab.awStudio .stage{padding:5px 7px;gap:5px}
+ html body .wsLab.awStudio nav.awGlobalNav button{padding:7px 10px!important;min-height:35px!important}
+ html body .wsLab .goRibbon,html body .wsLab .nativeDeck .goRibbon{border-radius:13px;overflow:clip;min-width:0}
+ html body .wsLab .goRibbon .awLabel{flex-wrap:wrap;justify-content:flex-start;padding:5px;max-width:100%}
+ html body .wsLab .goRibbon .awLabel :is(input,select){min-width:0;flex:1;max-width:100%;width:auto}
+ html body .wsLab .goRibbon .goTabs{overflow-x:auto;overflow-y:hidden;white-space:nowrap;max-width:100%;padding:4px 5px}
+ html body .wsLab .goRibbon .goTabs button{font-size:12px!important;min-height:36px!important;flex:0 0 auto}
+ html body .wsLab .goRibbon .goBands{display:flex!important;overflow-x:auto;flex-wrap:nowrap!important;align-items:stretch;max-width:100%;padding:5px 2px!important;scrollbar-width:thin;scrollbar-color:#666 transparent}
+ html body .wsLab .goRibbon .goBands .ribbon-group{min-width:fit-content;flex:0 0 auto;padding-inline:5px}
+ html body .wsLab .goRibbon .goBands .ribbon-group-items{flex-wrap:nowrap!important;gap:4px}
+ html body .wsLab .goRibbon .goBands button{min-height:36px!important}
+ html body .wsLab .awWriterTop{padding:3px 0;gap:4px}
+ html body .wsLab .awWriterTop input:first-child{flex:1 1 100%;min-width:0;min-height:35px}
+ html body .wsLab .awWriterTop small{font-size:11px;flex:0 1 auto}
+ html body .wsLab .awWriterTop :is(button,summary){padding:7px 9px;min-height:36px;white-space:nowrap}
+ html body .wsLab .awWriterMore{max-width:95%;right:2px}
+ html body .wsLab .awWriterFrame{border-radius:8px}
+ html body .wsLab .nativeDeck .nativeInspector{border-radius:12px;min-width:0}
+ html body .wsLab .nativeDeck .nativeFields textarea{min-height:48px}
+ html body .wsLab .au-studio{gap:11px}
+ html body .wsLab .vo .au-head{gap:10px;display:grid;grid-template-columns:minmax(0,1fr)}
+ html body .wsLab .vo .au-title>input:first-of-type{font-size:clamp(27px,7cqw,34px);line-height:1.1}
+ html body .wsLab .vo .au-title .au-tools input{max-width:min(100%,170px);font-size:12px}
+ html body .wsLab .vo .au-head>.au-tools{justify-content:flex-start;gap:6px}
+ html body .wsLab .vo .au-tools button{padding:8px 11px;font-size:12px;min-height:37px;max-width:100%}
+ html body .wsLab .vo .au-transport{border-radius:21px;padding:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+ html body .wsLab .vo .au-transport .au-time{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 8px}
+ html body .wsLab .vo .au-transport .au-time strong{grid-row:1/3;grid-column:2;font-size:30px;text-align:right}
+ html body .wsLab .vo .au-transport .au-visual{min-width:0;width:100%;height:44px}
+ html body .wsLab .vo .au-transport .au-controls{justify-content:flex-end;gap:6px}
+ html body .wsLab .vo .au-panel{min-height:210px;gap:9px}
+ html body .wsLab .vo .au-panel h3{font-size:19px}
+ html body .wsLab .vo .au-panel+.au-panel{padding-top:13px}
+ html body .wsLab .vo .au-ask{border-radius:20px;flex-wrap:wrap;gap:6px;padding:8px}
+ html body .wsLab .vo .au-ask input{flex:1 1 155px;min-width:100px}
+ html body .wsLab .vo .au-ask button{min-height:36px;padding:8px 11px}
+}
+@container(max-width:265px){html body .wsLab .launcher{grid-template-columns:1fr}}
+@media(max-width:620px){html body .wsLab{background:radial-gradient(ellipse 96% 48% at 50% 12%,#303030 0%,#202020 35%,transparent 85%),#141414}}
+@media(prefers-reduced-motion:reduce){html body .wsLab :is(button,input,textarea,select,.upload,summary){transition:none!important}}
+
+/* Review refinements from real 1440 / 390px Chromium screenshots. */
+html body .wsLab .vo .au-title .au-tools input{font-size:13px;font-weight:450;letter-spacing:0;line-height:1.35;color:#ddd}
+html body .wsLab .vo .au-panel{height:clamp(240px,calc(100vh - 540px),480px);min-height:240px}
+html body .wsLab .goGrid td input:focus{outline:2px solid #eee!important;outline-offset:-2px;box-shadow:none!important}
+html body .wsLab .pane:not(:has(.goEdit,.awWriter)) :is(input,textarea):focus{outline:2px solid #eee!important;outline-offset:1px;border-color:#777!important;box-shadow:none!important}
+@container(max-width:850px){html body .wsLab .vo .au-panel{height:auto;min-height:230px}}
+@container(max-width:540px){
+ html body .wsLab.wsLab nav.awGlobalNav{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;overflow:visible}
+ html body .wsLab.wsLab nav.awGlobalNav button{min-width:0;max-width:100%;font-size:12px!important;padding:7px 4px!important;min-height:35px!important;white-space:normal;overflow-wrap:normal}
+ html body .wsLab.awStudio nav.awGlobalNav button{padding:6px 4px!important;min-height:32px!important}
+ html body .wsLab .goEdit.nativeDeck{height:auto;overflow:visible}
+ html body .wsLab .nativeDeck .nativeBody{display:flex;flex-direction:column;flex:0 0 auto;min-height:0;height:auto;gap:8px;overflow:visible}
+ html body .wsLab .nativeDeck .goFilm{flex:0 0 auto;min-height:0;max-height:105px;overflow-x:auto;overflow-y:hidden;padding:5px}
+ html body .wsLab .nativeDeck .goFilm button.awThumb{flex:0 0 106px;width:106px;min-height:0;height:auto}
+ html body .wsLab .nativeDeck .awSlidePage{flex:0 0 auto;min-height:0;height:auto;gap:5px;align-self:stretch}
+ html body .wsLab .nativeDeck .nativePreview{min-height:0;height:auto;max-height:none;aspect-ratio:16/9}
+ html body .wsLab .nativeDeck .nativeInspector{flex:0 0 auto;max-height:none;overflow:visible}
+ html body .wsLab .nativeDeck .nativeFields{max-height:none;overflow:visible}
+ html body .wsLab .vo .au-title .au-tools input{font-size:12px;font-weight:450}
+ html body .wsLab .vo .au-panel{height:auto;min-height:210px}
+}
+@container(max-width:295px){html body .wsLab.wsLab nav.awGlobalNav{grid-template-columns:repeat(2,minmax(0,1fr))}}

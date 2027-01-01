@@ -1,0 +1,99 @@
+
+/* Selected CURRENT desktop + compact ORBIT phone; real DSH native navigation. */
+html:root[data-astrid-frid]{--current-canvas:radial-gradient(ellipse at 87% -12%,#555 0%,#303030 21%,#1d1d1d 43%,transparent 73%),radial-gradient(ellipse at 5% 80%,#242424 0,transparent 58%),#101010;--frid-current-surface:#151515;--frid-current-line:#414141}
+/* Same CURRENT design mapped to official DSH FRID shell; native grouping/session
+   DOM and composer remain the original controls. No patched application state. */
+html:root[data-astrid-frid] :is([data-phase="hero"],[data-content-phase="hero"]){background:var(--current-canvas)!important}
+html:root[data-astrid-frid] [data-astrid-dual-rail]{padding-left:78px!important;background:#151515!important;border:0!important;border-right:1px solid #3c3c3c!important;border-radius:0!important}
+html:root[data-astrid-frid] [data-astrid-dual-rail]>.astrid-sdk-rail{inset:14px auto 14px 9px;width:59px;border:1px solid #474747;border-radius:32px;background:linear-gradient(180deg,#292929,#141414 45%,#111);padding:11px 6px;box-shadow:0 12px 30px #0005}
+html:root[data-astrid-frid] .astrid-sdk-rail button{width:43px;height:43px;border-radius:50%;border:0;color:#c1c1c1}
+html:root[data-astrid-frid] .astrid-sdk-rail button svg{width:22px;height:22px;stroke-width:2.1}
+html:root[data-astrid-frid] .astrid-sdk-rail button[aria-current=page]{background:#eee!important;color:#141414!important;border-color:transparent}
+html:root[data-astrid-frid] .astrid-sdk-rail button[aria-current=page]::before{display:none}
+html:root[data-astrid-frid] .astrid-sdk-rail .astrid-rail-new{border-radius:50%!important;background:#eee!important;color:#171717!important}
+html:root[data-astrid-frid] [data-slot="sidebar.brand.name"]::after{letter-spacing:.14em;font-size:17px;font-weight:650}
+html:root[data-astrid-frid] [data-sidebar-workspace-header]>span:first-child{font-size:10px;line-height:1.15;white-space:normal}
+html:root[data-astrid-frid] .astrid-frid-welcome{width:min(774px,calc(100vw - 345px));max-width:100%;min-width:0;min-height:255px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(110px,.7fr);grid-template-rows:1fr auto auto 1fr;align-items:start;justify-items:start;text-align:left;background:transparent!important;border:0!important;border-radius:0;padding:24px 12px 38px;gap:7px;box-shadow:none}
+html:root[data-astrid-frid] .astrid-frid-wordmark{grid-column:1;grid-row:1;align-self:end;margin:0 0 7px;font:650 13px ui-monospace,monospace;letter-spacing:.16em;color:#d0d0d0}
+html:root[data-astrid-frid] .astrid-frid-title{grid-column:1;grid-row:2;max-width:11ch;font-size:clamp(39px,5vw,71px);font-weight:680;line-height:1.02;letter-spacing:-.068em;text-wrap:balance;color:#fafafa}
+html:root[data-astrid-frid] .astrid-frid-subtitle{grid-column:1;grid-row:3;max-width:30ch;color:#c7c7c7;font-size:15px;line-height:1.45;margin-top:8px}
+html:root[data-astrid-frid] .astrid-frid-mascot{grid-column:2;grid-row:1/5;justify-self:center;align-self:center;width:min(100%,245px);height:auto;aspect-ratio:260/220;border-radius:30px}
+html:root[data-astrid-frid] .astrid-welcome-mascot{width:100%;height:auto;aspect-ratio:260/220;filter:drop-shadow(0 22px 24px #0007)}
+html:root[data-astrid-frid] [data-composer-card]{background:linear-gradient(135deg,#313131,#202020 70%)!important;border:1px solid #777!important;border-radius:34px!important;padding:9px 10px 6px;box-shadow:inset 0 1px 0 #ffffff20,0 16px 45px #0004!important;--dsw-alias-button-info-fill:#f5f5f5;--dsw-alias-button-info-hover:#fff;--dsw-alias-label-on-color:#151515}
+html:root[data-astrid-frid] [data-composer-card]:focus-within{border-color:#b9b9b9!important}
+/* Own FRID pages, Settings and plugin manager share aligned typography and neutral surfaces. */
+html:root[data-astrid-frid] :is(.mos.frid-memory,.astrid-overview,.studyOS){background:radial-gradient(ellipse at 92% -12%,#3c3c3c 0%,#252525 25%,transparent 65%),#151515;color:#f2f2f2}
+html:root[data-astrid-frid] :is(.mos.frid-memory,.studyOS) h1,html:root[data-astrid-frid] .astrid-overview h2{font-weight:680;letter-spacing:-.043em;font-size:clamp(29px,3.8vw,40px);line-height:1.13}
+html:root[data-astrid-frid] .astrid-overview .as-home h2{font-size:clamp(24px,3vw,31px);text-align:left}
+html:root[data-astrid-frid] .astrid-overview .as-widget{background:#1d1d1dbb!important;border-color:#444!important;border-radius:16px!important}
+html:root[data-astrid-frid] .astrid-overview .as-grid button{background:#1e1e1e!important;border-color:#444!important;border-radius:12px!important}
+html:root[data-astrid-frid] .mos.frid-memory :is(.box,.frid-activity){background:#1b1b1b99;border-color:#444;border-radius:16px}
+/* Timeline day snapshot previously inherited light-ink palette on dark CURRENT card. */
+html:root[data-astrid-frid] .mos.frid-memory .box.light{background:#202020!important;color:#f2f2f2!important;border-color:#464646;border-inline-start:2px solid #e8e8e8}
+html:root[data-astrid-frid] .mos.frid-memory .box.light :is(h2,b,.pair){color:#f2f2f2!important}
+html:root[data-astrid-frid] .mos.frid-memory .box.light small{color:#c4c4c4!important}
+html:root[data-astrid-frid] .mos.frid-memory .box.light .pair{border-bottom-color:#494949}
+html:root[data-astrid-frid] .mos.frid-memory nav button[aria-pressed=true],html:root[data-astrid-frid] .studyOS nav button.white{background:#ededed;color:#171717;border-radius:20px;border:0}
+html:root[data-astrid-frid] .studyOS :is(.card,dialog){background:#1e1e1ec9;border-color:#444;border-radius:17px}
+html:root[data-astrid-frid] .studyOS .card.white{background:#e8e8e8;color:#171717;border-color:#e8e8e8}
+html:root[data-astrid-frid] .studyOS :is(.line,.subject){border-radius:11px}
+html:root[data-astrid-frid] [data-plugin-panel]{background:radial-gradient(ellipse at 92% -12%,#393939,transparent 66%),#151515}
+html:root[data-astrid-frid] [data-plugin-panel] [data-plugin-bar]{background:#181818d9;border-bottom-color:#444}
+html:root[data-astrid-frid] [data-plugin-header-part="title"]{font-weight:680;font-size:20px;letter-spacing:-.035em}
+html:root[data-astrid-frid] [data-shortcut-modal="settings"]{background:linear-gradient(145deg,#2c2c2c,#191919 65%)!important;border-color:#505050!important;border-radius:26px!important;--dsw-alias-bg-module-platform:#242424;--dsw-alias-interactive-bg-hover:#323232}
+html:root[data-astrid-frid] [data-shortcut-modal="settings"] nav button[aria-current="true"]{background:#e8e8e8!important;color:#181818;border-radius:12px}
+html:root[data-astrid-frid] .frid-all-sections{background:linear-gradient(145deg,#292929,#181818);border-radius:26px;border-color:#555;box-shadow:0 12px 40px #0005}
+html:root[data-astrid-frid] .frid-all-sections>button{border-radius:20px}
+@media(max-width:700px){
+html:root[data-astrid-frid] :is([data-phase="hero"],[data-content-phase="hero"]){background:radial-gradient(ellipse at 53% 34%,#353535 0%,#262626 33%,#181818 66%,#121212 100%)!important}
+html:root[data-astrid-frid] [data-astrid-dual-rail]{padding-left:78px!important;background:#1a1a1a!important;border:0!important;border-right:1px solid #3d3d3d!important}
+html:root[data-astrid-frid] [data-astrid-dual-rail]>.astrid-sdk-rail{inset:13px auto 13px 10px;width:62px;border:1px solid #494949;border-radius:33px;background:linear-gradient(160deg,#2d2d2d,#1c1c1c 44%,#191919);padding:11px 6px;box-shadow:0 12px 40px #0005,inset 0 1px 0 #ffffff0f}
+html:root[data-astrid-frid] .astrid-sdk-rail button{width:44px;height:44px;border-radius:50%;border:0;color:#bbbbbb}
+html:root[data-astrid-frid] .astrid-sdk-rail button svg{width:21px;height:21px;stroke-width:2}
+html:root[data-astrid-frid] .astrid-sdk-rail button[aria-current=page],html:root[data-astrid-frid] .astrid-sdk-rail button[aria-current=page]:hover{background:#f1f1f1!important;color:#181818!important;border-color:transparent;box-shadow:0 5px 16px #f5f5f51b}
+html:root[data-astrid-frid] .astrid-sdk-rail button[aria-current=page]::before{display:none}
+html:root[data-astrid-frid] .astrid-sdk-rail .astrid-rail-new{border-radius:50%!important;background:#eee!important;color:#171717!important}
+html:root[data-astrid-frid] [data-slot="sidebar.brand.name"]::after{letter-spacing:.1em;font-size:17px;font-weight:700}
+html:root[data-astrid-frid] [data-sidebar-workspace-header]>span:first-child{font-size:10px;line-height:1.15;white-space:normal}
+html:root[data-astrid-frid] .astrid-frid-welcome{width:min(780px,calc(100vw - 345px));max-width:100%;min-width:0;min-height:290px;position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:transparent!important;border:0!important;border-radius:0;padding:16px 12px 36px;gap:12px;box-shadow:none}
+html:root[data-astrid-frid] .astrid-frid-welcome::before{content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:41%;width:min(97%,680px);height:250px;transform:translate(-50%,-50%) rotate(-12deg);border-radius:50%;background:radial-gradient(ellipse at 50% 52%,#efefef28 0%,#aaaaaa1b 40%,#8282820d 65%,transparent 73%);box-shadow:0 -4px 36px #aaaaaa1f,inset 0 0 45px #a4a4a410;filter:blur(7px)}
+html:root[data-astrid-frid] .astrid-frid-welcome::after{content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:43%;width:min(88%,570px);height:168px;transform:translate(-50%,-50%) rotate(-12deg);border-radius:50%;border:1px solid #eaeaea24;box-shadow:0 0 20px #dfdfdf26,inset 0 0 22px #dfdfdf0e;filter:blur(2px);opacity:.82}
+html:root[data-astrid-frid] .astrid-frid-wordmark{display:none}
+html:root[data-astrid-frid] .astrid-frid-mascot{order:-1;width:182px;height:auto;aspect-ratio:260/220;align-self:center;flex:none;background:none;border:0;box-shadow:none}
+html:root[data-astrid-frid] .astrid-welcome-mascot{width:100%;height:auto;aspect-ratio:260/220;filter:drop-shadow(0 11px 18px #0007)}
+html:root[data-astrid-frid] .astrid-frid-title{font-size:clamp(34px,4.2vw,49px);font-weight:680;line-height:1.04;letter-spacing:-.055em;color:#f8f8f8;text-shadow:0 4px 24px #b2b2b231;text-wrap:balance;max-width:none}
+html:root[data-astrid-frid] .astrid-frid-subtitle{display:none}
+html:root[data-astrid-frid] [data-composer-card]{background:linear-gradient(145deg,#303030eb,#252525e8)!important;border:1px solid #656565!important;border-radius:32px!important;padding:10px 12px 8px;box-shadow:0 12px 40px #0004,inset 0 1px 0 #ffffff0c!important;--dsw-alias-button-info-fill:#f5f5f5;--dsw-alias-button-info-hover:#fff;--dsw-alias-label-on-color:#151515}
+html:root[data-astrid-frid] [data-composer-card]:focus-within{border-color:#a7a7a7!important}
+html:root[data-astrid-frid] [data-astrid-dual-rail]{padding-left:60px!important}html:root[data-astrid-frid] [data-astrid-dual-rail]>.astrid-sdk-rail{width:49px;inset:8px auto 8px 5px;padding:8px 4px}html:root[data-astrid-frid] .astrid-sdk-rail button{width:37px;height:37px}html:root[data-astrid-frid] .astrid-frid-welcome{width:min(100%,calc(100vw - 32px));min-height:210px;padding:8px 8px 20px;gap:6px}html:root[data-astrid-frid] .astrid-frid-welcome::before{height:170px}html:root[data-astrid-frid] .astrid-frid-welcome::after{height:110px}html:root[data-astrid-frid] .astrid-frid-mascot{width:132px}html:root[data-astrid-frid] .astrid-frid-title{font-size:clamp(28px,8vw,40px)}html:root[data-astrid-frid] [data-composer-card]{border-radius:24px!important;padding:4px 6px}
+html:root[data-astrid-frid] :is(.mos.frid-memory,.astrid-overview,.studyOS){background:radial-gradient(ellipse at 54% 5%,#303030,transparent 64%),#151515}
+html:root[data-astrid-frid] :is(.mos.frid-memory,.studyOS) h1{font-size:28px}
+html:root[data-astrid-frid] [data-shortcut-modal="settings"]{border-radius:20px!important}
+}
+/* Maintain native light mode when explicitly selected; CURRENT geometry remains. */
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) :is([data-phase="hero"],[data-content-phase="hero"]){background:radial-gradient(ellipse at 80% 6%,#d0d0d0,transparent 64%),#f7f7f7!important}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) .astrid-frid-title{color:#222;text-shadow:none}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) .astrid-frid-subtitle,html:root[data-astrid-frid] body:not([data-ds-dark-theme]) .astrid-frid-wordmark{color:#555}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-composer-card]{background:#fff!important;border-color:#aaa!important;--dsw-alias-button-info-fill:#262626;--dsw-alias-button-info-hover:#111;--dsw-alias-label-on-color:#fff}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-plugin-panel]{background:#f7f7f7!important}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-plugin-panel] [data-plugin-bar]{background:#efefef;border-bottom-color:#ccc}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-shortcut-modal="settings"]{background:#fff!important;border-color:#ccc!important}
+
+/* CURRENT active chat, only stable official conversation/data seats. Keep native events,
+   a11y, Markdown, token sizing, scrolling, stop and action controls. */
+html:root[data-astrid-frid] [data-conversation-content]:not([data-content-phase="hero"]){background:radial-gradient(ellipse at 98% -12%,#252525 0%,transparent 55%),#111!important}
+html:root[data-astrid-frid] [data-chat-flow] [data-message-bubble]{background:linear-gradient(145deg,#303030,#242424)!important;border:1px solid #444;border-radius:20px!important;padding:12px 16px;color:#f2f2f2}
+html:root[data-astrid-frid] [data-chat-flow] :is(h1,h2,h3){font-weight:680;line-height:1.25;letter-spacing:-.024em;text-wrap:pretty}
+html:root[data-astrid-frid] [data-chat-flow] h2{font-size:1.29em}
+html:root[data-astrid-frid] [data-chat-flow] h3{font-size:1.13em}
+html:root[data-astrid-frid] [data-chat-flow] blockquote{border-inline-start-color:#a6a6a6;color:#ddd}
+html:root[data-astrid-frid] [data-chat-flow] pre{background:#1b1b1b;border:1px solid #383838;border-radius:14px}
+html:root[data-astrid-frid] [data-chat-running]{--dsw-alias-label-deep-diving:#dedede;--dsw-alias-label-deep-diving-shimmer:#fff;color:#dedede}
+html:root[data-astrid-frid] [data-chat-flow] [data-turn-process]{--dsw-alias-label-deep-diving:#dedede}
+html:root[data-astrid-frid] [data-chat-aside]{--dsw-alias-bg-layer-1:#1d1d1d;--dsw-alias-border-l1:#3b3b3b}
+@media(max-width:700px){html:root[data-astrid-frid] [data-conversation-content]:not([data-content-phase="hero"]){background:radial-gradient(ellipse at 55% 0%,#292929,transparent 58%),#121212!important}html:root[data-astrid-frid] [data-chat-flow] [data-message-bubble]{border-radius:16px!important;padding:10px 12px}}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-conversation-content]:not([data-content-phase="hero"]){background:#f7f7f7!important}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-chat-flow] [data-message-bubble]{background:#e8e8e8!important;border-color:#ccc;color:#222}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-chat-flow] blockquote{color:#444;border-inline-start-color:#777}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-chat-flow] pre{background:#eee;border-color:#ccc}
+html:root[data-astrid-frid] body:not([data-ds-dark-theme]) [data-chat-running]{--dsw-alias-label-deep-diving:#333;--dsw-alias-label-deep-diving-shimmer:#222;color:#333}

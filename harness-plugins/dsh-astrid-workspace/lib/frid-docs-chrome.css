@@ -6,3 +6,18 @@
 .nav-thumb{box-shadow:none}
 .nav-thumb.on{outline:2px solid #e7e7e7!important}
 .status-bar{background:#181818}
+
+/* CURRENT — only embedded Word application chrome. The paper/content canvas,
+   formatting tools, and document-selected colors are intentionally unchanged. */
+:root[data-theme=dark]{--surface:#1b1b1b;--surface-subtle:#242424;--chrome-bg:#1a1a1a;--ribbon-frame-bg:#1b1b1b;--border:#404040;--border-subtle:#383838;--border-strong:#656565;--hover:#303030;--pressed:#3e3e3e;--active-bg:#424242;--accent:#eeeeee;--accent-soft:#353535}
+:root[data-theme=dark] .ribbon-collapsible.ribbon-collapsible>:is([data-ribbon-body],.ribbon-ai-card){border-color:#ffffff16;border-radius:11px;background:#202020}
+:root[data-theme=dark] .nav-pane{border-color:#ffffff20;background:#1a1a1a}
+:root[data-theme=dark] .nav-thumb.on{outline:2px solid #eee!important}
+:root[data-theme=dark] .status-bar{border-color:#ffffff18;background:#1a1a1a}
+@media(max-width:540px){
+ /* Keep the native ribbon horizontally scrollable, not clipped at phone widths. */
+ .ribbon-collapsible{min-width:0;max-width:100%;overflow:auto;scrollbar-width:thin}
+ .ribbon-collapsible>:is([data-ribbon-body],.ribbon-ai-card){flex-shrink:0}
+ .nav-pane{width:26vw;min-width:78px;max-width:105px;overflow-x:hidden}
+ .nav-pane .nav-thumb{max-width:100%;min-width:0}
+}
