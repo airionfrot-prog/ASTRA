@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "label": "Демо-словарь §14.1",
+  "concepts": [
+    {
+      "id": "concept-dens",
+      "title": "dens / tooth / зуб — демонстрационный термин",
+      "summary": "Учебный пример из §14.1: один связанный смысл для латинского dens, английского tooth и русского «зуб». Не является методическим материалом кафедры.",
+      "senses": [
+        {
+          "id": "sense-dens-tooth",
+          "gloss_ru": "зуб",
+          "definition": "Демонстрационный связанный смысл для dens, dentis m, tooth → teeth и русского «зуб». Пример из §14.1 спецификации; не является учебным материалом кафедры.",
+          "status": "verified",
+          "contexts": [
+            {
+              "id": "ctx-dens-demo",
+              "snippet": "dens, dentis m → dentium — множественное число, родительный падеж (Gen. pl.) — зубов",
+              "source_label": "Демо-пример §14.1",
+              "lesson_external_key": "stable-07",
+              "item_id": "",
+              "block_id": ""
+            }
+          ],
+          "lexemes": [
+            {
+              "id": "lex-dens-la",
+              "language": "la",
+              "lemma": "dens",
+              "dictionary_form": "dens, dentis m",
+              "part_of_speech": "noun",
+              "gender": "m",
+              "pronunciation": "",
+              "variants": [],
+              "source": "Демо-пример §14.1",
+              "status": "verified",
+              "forms": [
+                {"id": "form-dens-nom-sg", "form": "dens", "features": {"case": "nom", "number": "sg"}, "gloss_ru": "зуб", "is_lemma": true, "status": "verified"},
+                {"id": "form-dentis-gen-sg", "form": "dentis", "features": {"case": "gen", "number": "sg"}, "gloss_ru": "зуба", "is_lemma": false, "status": "verified"},
+                {"id": "form-dentium-gen-pl", "form": "dentium", "features": {"case": "gen", "number": "pl"}, "gloss_ru": "зубов", "is_lemma": false, "status": "verified"},
+                {"id": "form-dentes-nom-pl", "form": "dentes", "features": {"case": "nom", "number": "pl"}, "gloss_ru": "зубы", "is_lemma": false, "status": "verified"}
+              ]
+            },
+            {
+              "id": "lex-tooth-en",
+              "language": "en",
+              "lemma": "tooth",
+              "dictionary_form": "tooth → teeth",
+              "part_of_speech": "noun",
+              "gender": "",
+              "pronunciation": "",
+              "variants": ["tooth"],
+              "source": "Демо-пример §14.1",
+              "status": "verified",
+              "forms": [
+                {"id": "form-tooth-sg", "form": "tooth", "features": {"number": "sg"}, "gloss_ru": "зуб", "is_lemma": true, "status": "verified"},
+                {"id": "form-teeth-pl", "form": "teeth", "features": {"number": "pl"}, "gloss_ru": "зубы", "is_lemma": false, "status": "verified"}
+              ]
+            },
+            {
+              "id": "lex-zub-ru",
+              "language": "ru",
+              "lemma": "зуб",
+              "dictionary_form": "зуб, зуба м",
+              "part_of_speech": "noun",
+              "gender": "m",
+              "pronunciation": "",
+              "variants": [],
+              "source": "Демо-пример §14.1",
+              "status": "verified",
+              "forms": [
+                {"id": "form-zub-sg", "form": "зуб", "features": {"number": "sg"}, "gloss_ru": "зуб", "is_lemma": true, "status": "verified"},
+                {"id": "form-zuby-pl", "form": "зубы", "features": {"number": "pl"}, "gloss_ru": "зубы", "is_lemma": false, "status": "verified"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

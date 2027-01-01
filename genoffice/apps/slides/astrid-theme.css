@@ -1,0 +1,15 @@
+html[data-theme='dark'] {
+  --accent: #adb7ff;
+  --accent-dark: #c4cbff;
+  --accent-soft: #31364d;
+  --slides-statusbar-bg: #1b1b20;
+  --slides-rail-bg: #1d1d22;
+  --slides-canvas-bg: #25252b;
+  --slides-statusbar-border: #36363f;
+  --slides-focus-ring: #a7b3ff;
+}
+
+html[data-theme='dark'] button:focus-visible {
+  outline: 2px solid #a7b3ff;
+  outline-offset: -2px;
+}

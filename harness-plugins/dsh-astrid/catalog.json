@@ -1,0 +1,97 @@
+[
+  {
+    "id": "@deepseek-ai/dsh-subagent-codex",
+    "label": "Код и Codex",
+    "task": "Проверь код и предложи исправления"
+  },
+  {
+    "id": "@ericwang1358/dsh-daily-flashcard",
+    "label": "Учебные карточки",
+    "task": "Подготовь карточки для повторения"
+  },
+  {
+    "id": "@fylar/dsh-fylar-office-editor",
+    "label": "Офисные документы",
+    "task": "Создай документ на тему"
+  },
+  {
+    "id": "@having5548/dsh-backup",
+    "label": "Резервные копии",
+    "task": "Проверь доступные резервные копии"
+  },
+  {
+    "id": "@kai232/dsh-rag",
+    "label": "База знаний",
+    "task": "Найди в базе знаний информацию о"
+  },
+  {
+    "id": "@local/browseros-neo-mcp",
+    "label": "BrowserOS",
+    "task": "Открой в BrowserOS"
+  },
+  {
+    "id": "dsh-browser-plugin",
+    "label": "Браузер",
+    "task": "Найди в браузере"
+  },
+  {
+    "id": "dsh-drawai",
+    "label": "Рисование",
+    "task": "Нарисуй"
+  },
+  {
+    "id": "dsh-file-manager",
+    "label": "Файлы",
+    "task": "Найди файлы по запросу"
+  },
+  {
+    "id": "dsh-gui-customization",
+    "label": "Оформление",
+    "task": "Объясни, как изменить оформление"
+  },
+  {
+    "id": "dsh-mobile-access",
+    "label": "Мобильный доступ",
+    "task": "Помоги настроить мобильный доступ"
+  },
+  {
+    "id": "dsh-plugin-pdf-annotator",
+    "label": "Пометки в PDF",
+    "task": "Предложи пометки для PDF"
+  },
+  {
+    "id": "dsh-pptx-editor",
+    "label": "Презентации",
+    "task": "Подготовь презентацию на тему"
+  },
+  {
+    "id": "dsh-rich-file-reader",
+    "label": "Чтение документов",
+    "task": "Прочитай документ и выдели главное"
+  },
+  {
+    "id": "dsh-scheduled",
+    "label": "Расписание",
+    "task": "Составь план задач на"
+  },
+  {
+    "id": "dsh-sidebar-notes",
+    "label": "Заметки",
+    "task": "Подготовь заметку о"
+  },
+  {
+    "id": "dsh-speech-to-text-gigaam",
+    "label": "Диктовка",
+    "task": "Помоги настроить диктовку"
+  },
+  {
+    "id": "dsh-telegram-channel",
+    "label": "Telegram",
+    "task": "Составь черновик сообщения для Telegram"
+  },
+  {
+    "id": "dsh-workbench",
+    "label": "Рабочая область",
+    "task": "Организуй рабочую область для"
+  }
+]

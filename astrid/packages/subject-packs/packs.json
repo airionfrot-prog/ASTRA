@@ -1,0 +1,373 @@
+{
+  "schema_version": 1,
+  "packs": [
+    {
+      "id": "ANAT-HN",
+      "version": "1.0.0",
+      "title": "Анатомия человека — анатомия головы и шеи",
+      "languages": ["ru", "la", "en"],
+      "templates": ["lecture", "practical", "atlas_review", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "atlasRegion", "comparison", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "build_atlas_map.v1", "verify_term_source.v1", "compare_slides.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["label", "point", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "atlas.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "verified_atlas"],
+      "dictionaries": ["ru-la-anatomy", "ru-en-anatomy"],
+      "competencies": [
+        "Называть и показывать анатомические структуры головы и шеи на препарате и схеме",
+        "Соотносить русские и латинские названия нервов, сосудов и мышц",
+        "Объяснять взаимное расположение и функции структур"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Карта нервов, сосудов и мышц, RU/LAT, подписи и режим скрытия"
+    },
+    {
+      "id": "HIST-ORAL",
+      "version": "1.0.0",
+      "title": "Гистология, эмбриология, цитология — гистология полости рта",
+      "languages": ["ru", "la", "en"],
+      "templates": ["lecture", "compare_three", "practical", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "atlasRegion", "comparison", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "compare_slides.v1", "locate_structure.v1", "trace_to_source.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["label", "point", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "atlas.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "verified_atlas"],
+      "dictionaries": ["ru-la-histology", "ru-en-histology"],
+      "competencies": [
+        "Узнавать структуры препарата и называть окраску",
+        "Сравнивать гистологические препараты по заданным признакам",
+        "Связывать структуру с её положением в источнике"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Сравнение препаратов по трём колонкам, окраска, тренажёр и SVG"
+    },
+    {
+      "id": "BIOMECH",
+      "version": "1.0.0",
+      "title": "Сопротивление стоматологических материалов и биомеханика зубочелюстного сегмента",
+      "languages": ["ru", "en"],
+      "templates": ["lecture", "practical", "problem_solving", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "formula", "figure", "reference", "bulletList", "orderedList", "calculation", "forceDiagram", "graph", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "check_dimensions.v1", "verify_sign_and_assumptions.v1", "build_force_diagram.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["calculate", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "textbooks"],
+      "dictionaries": ["ru", "ru-en-biomechanics"],
+      "competencies": [
+        "Проверять размерности и знаки в расчётах сопротивления материалов",
+        "Строить чертёж сил для зубочелюстного сегмента",
+        "Оценивать допущения и границы применимости модели"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Условие, чертёж сил, расчёт с единицами и график"
+    },
+    {
+      "id": "LAT",
+      "version": "1.0.0",
+      "title": "Латинский язык",
+      "languages": ["ru", "la"],
+      "templates": ["practical", "translation", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "blockquote", "paradigm", "translationTask", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "parse_word_form.v1", "verify_department_key.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["translate", "parse", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "dictionaries"],
+      "dictionaries": ["ru-la", "la-ru", "ru-la-medical"],
+      "competencies": [
+        "Определять словарную форму, падеж и число латинского слова",
+        "Согласовывать прилагательные с существительными",
+        "Переводить медицинские термины с учётом нескольких допустимых разборов"
+      ],
+      "lesson_modes": ["practical", "self_study"],
+      "first_result": "Словарная форма, падеж, число, согласование, перевод"
+    },
+    {
+      "id": "LANG",
+      "version": "1.0.0",
+      "title": "Иностранный язык",
+      "languages": ["ru", "en"],
+      "templates": ["practical", "listening", "translation", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "blockquote", "audio", "transcription", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "transcribe_audio.v1", "distinguish_hint_from_transcription.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["translate", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "audio_materials"],
+      "dictionaries": ["ru-en", "en-ru", "ru-en-dental"],
+      "competencies": [
+        "Понимать Dental English на слух и в тексте",
+        "Переводить профессиональные тексты и отвечать на вопросы",
+        "Различать русскую подсказку произношения и фонетическую транскрипцию"
+      ],
+      "lesson_modes": ["practical", "self_study"],
+      "first_result": "Dental English, перевод, аудирование, ответы, транскрипция, вариант подсказки русскими буквами"
+    },
+    {
+      "id": "MED-HIST",
+      "version": "1.0.0",
+      "title": "История медицины",
+      "languages": ["ru", "en"],
+      "templates": ["lecture", "seminar", "compare_sources", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "blockquote", "timeline", "sourceCard", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "verify_date_and_attribution.v1", "compare_sources.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["explain", "compare", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "primary_sources"],
+      "dictionaries": ["ru", "ru-en-medical-history"],
+      "competencies": [
+        "Выстраивать хронологию открытий и персоналий",
+        "Связывать открытие с его практическим применением",
+        "Проверять дату и атрибуцию по источнику"
+      ],
+      "lesson_modes": ["lecture", "seminar", "self_study"],
+      "first_result": "Хронология, персоналии, связь открытия и применения"
+    },
+    {
+      "id": "SAFETY",
+      "version": "1.0.0",
+      "title": "Безопасность жизнедеятельности",
+      "languages": ["ru"],
+      "templates": ["lecture", "practical", "algorithm_training", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "algorithm", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "verify_document_version.v1", "run_self_check.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["explain", "apply", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "official_documents"],
+      "dictionaries": ["ru"],
+      "competencies": [
+        "Применять учебные алгоритмы действий в типовых ситуациях",
+        "Проверять себя по карточкам и вопросам кафедры",
+        "Указывать версию действующего учебного документа"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Учебные алгоритмы, самопроверка и карточки по материалам кафедры"
+    },
+    {
+      "id": "RU-HIST",
+      "version": "1.0.0",
+      "title": "История России",
+      "languages": ["ru"],
+      "templates": ["lecture", "seminar", "compare_sources", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "blockquote", "timeline", "sourceCard", "comparison", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "separate_source_from_interpretation.v1", "compare_sources.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["explain", "compare", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "primary_sources"],
+      "dictionaries": ["ru"],
+      "competencies": [
+        "Объяснять причины, ход и последствия исторических событий",
+        "Отделять первоисточник от интерпретации",
+        "Сравнивать источники и формулировать обоснованную позицию"
+      ],
+      "lesson_modes": ["lecture", "seminar", "self_study"],
+      "first_result": "Причины, ход, последствия, сравнение источников, СРО"
+    },
+    {
+      "id": "BIOCHEM-ORAL",
+      "version": "1.0.0",
+      "title": "Биологическая химия — биохимия полости рта",
+      "languages": ["ru", "en"],
+      "templates": ["lecture", "practical", "process_mapping", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "formula", "figure", "reference", "bulletList", "orderedList", "processMap", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "verify_reaction_direction.v1", "build_process_map.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["label", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "textbooks"],
+      "dictionaries": ["ru", "ru-en-biochemistry"],
+      "competencies": [
+        "Различать ферменты, субстраты и продукты превращений",
+        "Строить карты процессов и связывать их с тканями полости рта",
+        "Проверять названия и направление превращений по источнику"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Карты процессов, ферменты, продукты и связи с тканями"
+    },
+    {
+      "id": "PHYS-MF",
+      "version": "1.0.0",
+      "title": "Нормальная физиология — физиология челюстно-лицевой области",
+      "languages": ["ru", "la", "en"],
+      "templates": ["lecture", "practical", "graph_analysis", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "formula", "figure", "reference", "bulletList", "orderedList", "graph", "regulationScheme", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "verify_axes_and_units.v1", "plot_graph.v1", "check_scope_conditions.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["explain", "label", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "atlas.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "textbooks"],
+      "dictionaries": ["ru", "ru-la-physiology", "ru-en-physiology"],
+      "competencies": [
+        "Объяснять схемы регуляции физиологических функций",
+        "Читать и строить графики с указанием осей, единиц и условий",
+        "Оценивать границы применимости физиологических данных"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Схемы регуляции и графики"
+    },
+    {
+      "id": "PHIL",
+      "version": "1.0.0",
+      "title": "Философия",
+      "languages": ["ru", "en"],
+      "templates": ["lecture", "seminar", "compare_schools", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "blockquote", "reference", "bulletList", "orderedList", "comparison", "argumentMap", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "compare_schools.v1", "separate_author_position.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["explain", "compare", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "primary_sources"],
+      "dictionaries": ["ru", "ru-en-philosophy"],
+      "competencies": [
+        "Сравнивать философские школы и их аргументы",
+        "Строить аргументированный ответ и отделять позицию автора от комментария",
+        "Готовить план презентации по теме"
+      ],
+      "lesson_modes": ["lecture", "seminar", "self_study"],
+      "first_result": "Сравнение школ, аргументы, ПОПС, план презентации"
+    },
+    {
+      "id": "DENT-PROP",
+      "version": "1.0.0",
+      "title": "Пропедевтика стоматологических заболеваний",
+      "languages": ["ru", "la"],
+      "templates": ["lecture", "practical", "checklist_practice", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "checklist", "stageSequence", "station", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "load_verified_checklist.v1", "check_sequence.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["checklist", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose", "templates.read"],
+      "required_sources": ["department_materials", "verified_checklists"],
+      "dictionaries": ["ru-la-dental"],
+      "competencies": [
+        "Узнавать стоматологические инструменты и их назначение",
+        "Выстраивать последовательность этапов клинического приёма",
+        "Оценивать выполнение по проверенному чек-листу"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Учебные карточки инструментов, последовательность этапов, тренировочные станции"
+    },
+    {
+      "id": "PE",
+      "version": "1.0.0",
+      "title": "Физическая культура и спорт",
+      "languages": ["ru"],
+      "templates": ["practical", "training", "diary", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "diaryEntry", "report", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "record_actual_session.v1", "propose_reminders.v1", "build_activity_report.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["self_check", "report"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "calendar.read", "calendar.write"],
+      "required_sources": ["open_schedule", "department_materials"],
+      "dictionaries": ["ru"],
+      "competencies": [
+        "Вести дневник фактических занятий",
+        "Планировать двигательную активность и напоминания",
+        "Готовить отчёт о выполненных занятиях"
+      ],
+      "lesson_modes": ["practical", "training", "self_study"],
+      "first_result": "Расписание, дневник, напоминания, отчёт"
+    },
+    {
+      "id": "CHEM-DENT",
+      "version": "1.0.0",
+      "title": "Прикладная химия в стоматологии",
+      "languages": ["ru", "en"],
+      "templates": ["lecture", "practical", "structure_analysis", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "formula", "figure", "reference", "bulletList", "orderedList", "structureFormula", "propertyTable", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "verify_structure_formula.v1", "lookup_material_properties.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["label", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose"],
+      "required_sources": ["department_materials", "textbooks"],
+      "dictionaries": ["ru", "ru-en-chemistry"],
+      "competencies": [
+        "Соотносить структурные формулы со свойствами стоматологических материалов",
+        "Объяснять химические основания выбора материалов",
+        "Отмечать сомнительные формулы как требующие проверки"
+      ],
+      "lesson_modes": ["lecture", "practical", "self_study"],
+      "first_result": "Структурные формулы и свойства материалов"
+    },
+    {
+      "id": "PE-EL",
+      "version": "1.0.0",
+      "title": "Физическая подготовка (элективные модули)",
+      "languages": ["ru"],
+      "templates": ["practical", "training", "module_log", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "figure", "reference", "bulletList", "orderedList", "moduleJournal", "attendanceMark", "report", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "keep_module_journal.v1", "record_attendance.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["self_check", "report"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "calendar.read"],
+      "required_sources": ["department_materials", "module_catalog"],
+      "dictionaries": ["ru"],
+      "competencies": [
+        "Вести отдельный журнал элективного модуля",
+        "Отмечать посещаемость и самостоятельную работу",
+        "Различать элективные модули и основной курс физической культуры"
+      ],
+      "lesson_modes": ["practical", "training", "self_study"],
+      "first_result": "Отдельный журнал модулей, посещаемость, СРО"
+    },
+    {
+      "id": "RU-SCI",
+      "version": "1.0.0",
+      "title": "Грамматика русского языка / научный стиль речи",
+      "languages": ["ru"],
+      "templates": ["practical", "seminar", "text_editing", "self_study"],
+      "blocks": ["paragraph", "heading", "definition", "callout", "reference", "bulletList", "orderedList", "blockquote", "textDiff", "annotation", "thesisPlan", "bibliography", "selfCheck"],
+      "skills": ["prepare_lesson.v1", "compare_original_and_edited.v1", "build_bibliography.v1"],
+      "assessment": {
+        "verified_regions_only": true,
+        "answer_modes": ["edit", "explain", "self_check"]
+      },
+      "proposed_scopes": ["library.read", "notes.draft", "cards.propose", "templates.read"],
+      "required_sources": ["department_materials", "reference_materials"],
+      "dictionaries": ["ru"],
+      "competencies": [
+        "Редактировать научный текст без потери смысла",
+        "Составлять аннотации и тезисы",
+        "Оформлять библиографию по требованиям"
+      ],
+      "lesson_modes": ["practical", "seminar", "self_study"],
+      "first_result": "Редактура, аннотации, тезисы, библиография"
+    }
+  ]
+}

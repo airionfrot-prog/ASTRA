@@ -1,0 +1,124 @@
+"""Demo-only JSON lines protocol over inherited pipes."""
+import json
+import os
+import shutil
+import sys
+import sqlite3
+from pathlib import Path
+from datetime import date, datetime
+from uuid import uuid4
+
+from core.application.reminders import due, configure, dismiss
+from core.application.context import lesson_context
+from core.application.imports import review, Problem
+from core.application.materials import manage, search
+from core.application.study import STUDY_ACTIONS, handle as study_action, list_blocks as study_day_blocks
+from core.adapters.storage import profile, backup
+from core.application.calendar import apply, agenda, compact, snapshot, month_overview
+from core.domain.lesson import normalize, ZONE
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def dispatch(db, folder, request):
+    if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
+        raise ValueError
+    action = request.get('action')
+    if action == 'lesson_context' and set(request) == {'action', 'lesson'}:
+        return lesson_context(db, request['lesson'])
+    if action in STUDY_ACTIONS:
+        return study_action(db, request)
+    selected = request.get('date') or datetime.now(ZONE).date().isoformat()
+    selected = date.fromisoformat(selected).isoformat()
+    result = {}
+    if action in ('calendar_sources','ics_export','series_preview','series_commit'):
+        try:
+            from core.application.schedules import handle
+            return handle(db,folder,request)
+        except Problem:
+            raise
+        except ImportError as exc:
+            raise Problem('Установите зависимости календаря из requirements.lock.') from exc
+        except (ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError,RuntimeError) as exc:
+            raise Problem('Проверьте даты, время и формат файла iCalendar.') from exc
+    if action=='due' and len(request)==1:
+        return dict(reminders=due(db))
+    if action=='dismiss' and set(request)=={'action','id','revision'}:
+        return dismiss(db,request)
+    if action=='search' and set(request)=={'action','query'}:
+        return search(db,request['query'])
+    file_actions = {
+        'materials': {'lesson'}, 'attach': {'lesson','data','name'},
+        'save_note': {'lesson','base','source','text'},
+        'read_text': {'lesson','item'}, 'export_text': {'lesson','item'},
+        'save_doc': {'lesson','base','source','doc'},
+        'html_preview': {'lesson','name','data'},
+        'html_import': {'lesson','name','data','base'},
+    }
+    if action in file_actions and set(request)==file_actions[action]|{'action'}:
+        return manage(db,folder,request)
+    if action in ('csv_preview','csv_apply'):
+        expected = {'action','encoding','feed','group','data'}
+        if action=='csv_apply':
+            expected.update(('keys','token'))
+        if set(request)!=expected:
+            raise ValueError
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            result = review(db, request)
+        if action=='csv_preview':
+            return result
+        selected = result.pop('date')
+    elif action == 'add' and set(request) == {'action','date','title','room','start','end'}:
+        if not request['date']:
+            raise ValueError
+        values = normalize('DEMO-06',request['title'],selected+'T'+request['start'],
+                           selected+'T'+request['end'],ZONE.key,request['room'])
+        apply(db,{str(uuid4()): values},'manual')
+    elif action in ('preview','apply') and set(request) == {'action','date','fixture'}:
+        name = request['fixture']
+        if name not in ('first','moved','empty'):
+            raise ValueError
+        rows = snapshot(ROOT/'tests/fixtures'/f'{name}.csv')
+        result['changes'] = []
+        result['counts'] = apply(db,rows,preview=action=='preview',changes=result['changes'])
+        if rows and action=='apply':
+            selected = '2027-02-02' if name=='moved' else '2027-02-01'
+    elif action=='reminder' and set(request)=={'action','date','lesson','revision','minutes'}:
+        configure(db,request)
+    elif action=='backup' and set(request)=={'action','date'}:
+        result['backup'] = backup(db,folder).name
+    elif action!='day' or set(request)-{'action','date'}:
+        raise ValueError
+    rows = agenda(db,selected)
+    result['details'] = [r[:4] for r in rows]
+    intervals = dict(db.execute("SELECT occurrence_id,minutes FROM local_reminders WHERE space_id='demo' AND deleted_at IS NULL"))
+    result['entries'] = [dict(id=r[3],minutes=intervals.get(r[3],0),revision=r[2],name=r[4],room=r[5],group=r[6],subgroup=r[7],
+                              start=r[8],end=r[9],allDay=bool(r[10]),anchor=r[11],
+                              recurring=bool(r[12] and json.loads(r[12])['rule']),
+                              editable=bool(r[12] and r[0]=='manual')) for r in rows]
+    result['freeGB'] = round(shutil.disk_usage(folder).free / 1024**3,1)
+    result['today'] = datetime.now(ZONE).date().isoformat()
+    result['previewProfile'] = os.getenv('ASTRID_REVIEW') == '1'
+    return dict(result,date=selected,rows=compact(rows),overview=month_overview(db,selected),
+                studyBlocks=study_day_blocks(db,selected))
+
+
+def serve(folder):
+    with profile(folder) as db:
+        for line in sys.stdin.buffer:
+            try:
+                if len(line)>1048576:
+                    raise ValueError
+                result = dispatch(db, folder, json.loads(line.decode('utf8')))
+            except Problem as exc:
+                result = {"error":str(exc)}
+            except (ValueError,TypeError,OverflowError,RecursionError):
+                result = {'error':'Проверьте поля и время занятия'}
+            except (OSError,sqlite3.Error):
+                result = {'error':'Ошибка хранилища. Проверьте доступ и свободное место.'}
+            print(json.dumps(result),flush=True)
+
+
+if __name__ == '__main__':
+    serve(ROOT / ('.demo/review' if os.getenv('ASTRID_REVIEW') == '1' else '.demo'))

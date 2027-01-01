@@ -1,0 +1,94 @@
+/* Shared readability and navigation states for ASTRID spaces. */
+html[data-astrid] {
+  --astrid-focus-ring: #a7b3ff;
+  --astrid-muted-readable: #b7b7c2;
+  --astrid-line-subtle: #34343b;
+}
+
+html[data-astrid] :is([data-astrid-page], .as-sidebar, .awStudioBar)
+  :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--astrid-focus-ring) !important;
+  outline-offset: 2px;
+}
+
+html[data-astrid] [data-astrid-page] :is(input, textarea)::placeholder {
+  color: #a5a5af;
+  opacity: 1;
+}
+
+html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > header h1,
+html[data-astrid] .astrid-overview h1 {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > nav {
+  min-width: 0;
+  border: 1px solid var(--astrid-line-subtle);
+}
+
+html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > nav > button {
+  min-width: 0;
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+html[data-astrid] .as-sidebar :is([role=treeitem], .an-btn):focus-visible {
+  outline-offset: -2px;
+}
+
+html[data-astrid] .awSlidesStudio > .awWriterTop {
+  min-height: 34px;
+  padding-inline: 4px;
+  gap: 6px;
+}
+
+html[data-astrid] .awSlidesStudio > .awWriterTop > small {
+  color: var(--astrid-muted-readable);
+  overflow-wrap: anywhere;
+}
+
+html[data-astrid] .wsLab .pane.t1:has(.awSlidesStudio) {
+  display: flex !important;
+  flex-direction: column;
+  padding: 3px !important;
+  gap: 3px;
+  min-width: 0;
+  min-height: 0;
+  background: #17171b;
+}
+
+html[data-astrid] .wsLab .pane.t1:has(.awSlidesStudio) > :is(.between, .row) {
+  display: none !important;
+}
+
+html[data-astrid] .wsLab .awSlidesStudio {
+  flex: 1;
+  min-height: min(460px, calc(100dvh - 126px)) !important;
+}
+
+@media (max-width: 880px) {
+  html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > nav {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 3px;
+    padding: 4px;
+  }
+  html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > nav > button {
+    flex: 1 1 110px;
+  }
+}
+
+@media (max-width: 540px) {
+  html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  html[data-astrid] :is(.mos, .org7, .studyOS, .wsLab) .stage > nav > button {
+    flex-basis: 88px;
+  }
+}

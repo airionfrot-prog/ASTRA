@@ -1,0 +1,50 @@
+const fs=require('fs'),read=n=>fs.readFileSync('work/'+n,'utf8').replace(/^\uFEFF/,'').replaceAll('\r','')
+function patch(name,fn){let s=read('voice-v2-backup/'+name)
+const sub=(a,v)=>{if(!s.includes(a))throw Error(a);s=s.replace(a,()=>v)}
+const cut=(a,b,v)=>{const i=s.indexOf(a),j=s.indexOf(b,i);if(i<0||j<i)throw Error(a);s=s.slice(0,i)+v+s.slice(j)}
+fn(sub,cut);fs.writeFileSync('work/'+name,s)}
+patch('voice-host.js',(sub,cut)=>{
+ cut('const notesInstruction=','async function lectureModel',read('voice-notebook-host.js')+'\n')
+ sub('maxTokens:2400','maxTokens:3000,...(/deepseek/i.test(route.provider)?{reasoningEffort:"off"}:{})')
+ sub('JSON.stringify({fragment:cmd.body})',"JSON.stringify({fragment:cmd.body.split('\\n').map((v,i)=>'['+i+'] '+v).join('\\n'),previous:String(cmd.previous||'').slice(-420),draft:cmd.final!==true})")
+ cut(' let obj\n try{obj=JSON.parse(raw.slice(raw.indexOf(\'{\'),raw.lastIndexOf(\'}\')+1))}catch{throw Error(\'invalid_answer\')}\n if(!Array.isArray(obj?.notes))','return {title:clean(obj.title,110),notes,facts}',' ')
+ sub('return {title:clean(obj.title,110),notes,facts}',"return parseNotebook(raw,cmd.body)")
+})
+patch('voice-hooks.js',(sub,cut)=>{
+ sub(',aiChain=ref(Promise.resolve())','')
+ cut('  function stopNotes()', '  function captureState()',read('voice-notebook.js'))
+ sub("await voiceRPC('voice_ai',{action:'models'})","await voiceRPC('voice_ai',{action:'models'})")
+ sub('lastSave=0,queued=0','lastSave=0,queued=0,previousLength=0,closed=0')
+ sub("const elapsed=v.clock(),remainder=text.slice(cut).trim()","const elapsed=v.clock()\n    if(!text.startsWith(previous.slice(0,cut))){while(slices.length&&!text.startsWith(previous.slice(0,cut))){const old=slices.pop();stamp=old.start;cut=old.offset}}\n    const remainder=text.slice(cut).trim()")
+ sub("slices.push({start:Math.floor(stamp),text:remainder})","slices.push({start:Math.floor(stamp),text:remainder,offset:cut})")
+ cut('     const changes={transcript,lessonFacts:', '     lastSave=elapsed',read('voice-live-save.js'))
+ cut('    if(model.current&&slices.length>queued', '   }\n   try{v.stopSpeech',read('voice-live-queue.js'))
+ sub("player.current?.pause();generation.current++","player.current?.pause();resetNotebook()")
+ sub("transcript:voiceString(result.parts),lessonFacts:voiceFacts(result.parts)","transcript:voiceString(result.parts),notebookThrough:null,lessonFacts:voiceFacts(result.parts)")
+ sub("if(result.parts.length)generateAll(result.parts);","if(result.parts.length)generateAll(result.parts);")
+ sub('const doc=read(key).find(v=>v.id===r.lectureNoteId)','const doc=read(key).find(v=>v.id===content.lectureNoteId)')
+})
+patch('voice-trial.cjs',(sub,cut)=>cut(" edit('elapsed-slices"," edit('models(result.routes)",''))
+patch('voice-trial-page.js',()=>{})
+patch('voice-trial-view.js',sub=>{
+ sub('warning||thinking','warning||problem||thinking')
+ sub('sections.length?doc?.text','sections.length||facts.length?doc?.text')
+})
+patch('voice-utils.js',(sub,cut)=>{
+ sub("s.notes.map(v=>'• '+v).join('\\n')","s.notes.join('\\n')")
+ sub("const a=['# '+lesson.name, [lesson.project,lesson.date].filter(Boolean).join(' · ')]","const a=['# '+lesson.name,[lesson.course,lesson.project!=='Без проекта'?lesson.project:'',lesson.date].filter(Boolean).join(' · ')]")
+ sub("a.push('## Даты, сроки и важные сведения',...lesson.lessonFacts.map(f=>audioClock(f.start)+' · '+f.detail))","a.push('## Запомнить',...new Set(lesson.lessonFacts.map(f=>f.detail)))")
+ cut('  if(!lesson.lessonSections?.length&&!lesson.audioOutline&&lesson.transcript)',"  return a.filter","  if(lesson.credit)a.push(lesson.credit)\n")
+ sub("if(!audio.transcript&&!audio.audioOutline&&!audio.text?.trim()&&!force)","if(!audio.lessonFacts?.length&&!audio.audioOutline&&!audio.text?.trim()&&!force)")
+ sub("if(prev&&prev.lectureSync!==voiceStamp(prev.text))","if(prev&&(prev.docKey||prev.rich||prev.lectureSync!==voiceStamp(prev.text)))")
+ sub("(?:сегодня|завтра|послезавтра|дедлайн","(?:завтра|послезавтра|дедлайн")
+ sub('if((event||task||number)&&sentence.length>8)',"if((event||task||number)&&sentence.length>8&&!out.some(x=>x.detail===sentence.slice(0,240)))")
+ sub("invalid_answer:'","quota:'Проверьте баланс модели. Расшифровка сохранена.',auth:'Проверьте подключение модели в настройках Harness.',timeout:'Модель долго не отвечает. Повторите попытку.',network:'Нет ответа от модели. Расшифровка доступна локально.',invalid_answer:'")
+})
+patch('voice-build-tail.cjs',(sub,cut)=>{
+ sub('generation.current++','resetNotebook();if(model.current)think(\'Жду речь…\')')
+ sub("['busy','invalid_answer','no_model'].includes(e.message)?e.message:'failed'","['busy','invalid_answer','no_model'].includes(e.message)?e.message:op!=='voice_ai'?'failed':/401|403|unauthorized|authentication/i.test(e.message)?'auth':/402|balance|quota/i.test(e.message)?'quota':/timeout|aborted/i.test(e.message)?'timeout':'network'")
+ sub("if(process.argv.includes('--install')){","if(process.argv.includes('--install')){")
+})
+require('./voice-polish.cjs')(patch,read)
+

@@ -1,0 +1,17 @@
+__pycache__/
+*.sqlite*
+.demo/
+*.zip
+work/
+outputs/
+*.lockfile
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+build.log
+
+desktop-build.log
+cargo-fetch.log
+
+.deps/

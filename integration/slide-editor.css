@@ -1,0 +1,59 @@
+.wsLab .goEdit.nativeDeck{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;height:100%;overflow:hidden;color:#e8e8ed}
+.wsLab .nativeDeck .goRibbon{flex:none;min-width:0;overflow:hidden;border:1px solid #2c2d33;border-radius:12px;background:#1a1b20}
+.wsLab .nativeDeck .goRibbon .goTabs{gap:2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.wsLab .nativeDeck .goRibbon .goTabs::-webkit-scrollbar{display:none}
+.wsLab .nativeDeck .goRibbon .goBands{align-items:stretch;gap:5px;max-height:112px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#45464c transparent}
+.wsLab .nativeDeck .goRibbon .goBands>.ribbon-group{min-width:max-content;border-right:1px solid #303138;padding:2px 8px 4px}
+.wsLab .nativeDeck .goRibbon .ribbon-group-items{align-items:center;gap:4px}
+.wsLab .nativeDeck .goRibbon .ribbon-group-label{font-size:10px;letter-spacing:.04em;color:#9798a1}
+.wsLab .nativeDeck .goRibbon .goBands button{border:1px solid transparent;border-radius:6px;min-height:30px}
+.wsLab .nativeDeck .goRibbon .goBands button:hover{border-color:#464851;background:#292a31}
+.wsLab .nativeDeck .goRibbon .goBands button[aria-pressed=true]{background:#303746;border-color:#53617c;color:#fff}
+.wsLab .nativeDeck .goRibbon .goBands select{min-width:72px;max-width:145px;min-height:30px;border:1px solid #3a3b43;border-radius:6px;background:#202126;color:#e8e8ed;padding:4px 7px;font:13px "Segoe UI"}
+.wsLab .nativeDeck .goRibbon .awColorWell{min-width:25px!important;width:25px;height:25px;min-height:25px!important;padding:0!important;border:2px solid #71737c!important;border-radius:50%!important;background:var(--aw-color)!important;color:transparent!important}
+.wsLab .nativeDeck .nativeBody{display:grid;grid-template-columns:clamp(112px,13vw,164px) minmax(0,1fr) clamp(228px,24vw,310px);gap:10px;flex:1;min-width:0;min-height:0;height:auto;overflow:hidden}
+.wsLab .nativeDeck .goFilm{min-width:0;min-height:0;max-height:none;grid-row:auto;overflow:auto;align-items:stretch;gap:8px;padding:8px 5px}
+.wsLab .nativeDeck .goFilm:before{content:"СЛАЙДЫ";font:600 10px "Segoe UI";letter-spacing:.12em;color:#92939b}
+.wsLab .nativeDeck .goFilm button.awThumb{width:100%;height:auto;min-height:70px;padding:5px;background:#17181c;border:1px solid #35363c;border-radius:8px;text-align:left;color:#c9cbd3}
+.wsLab .nativeDeck .goFilm button.awThumb.isCurrent{border:2px solid #7184ff;background:#20232d;color:#fff}
+.wsLab .nativeDeck .awThumb img{width:100%;display:block;aspect-ratio:16/9;object-fit:contain;background:#111}
+.wsLab .nativeDeck .awThumb>span{display:inline-block;margin:2px 4px 4px 0;color:#a6a8b2;font:11px "Segoe UI"}
+.wsLab .nativeDeck .awSlidePage{display:flex;flex-direction:column;align-self:stretch;align-items:stretch;gap:8px;min-width:0;min-height:0;height:100%;overflow:hidden}
+.wsLab .nativeDeck .awRule{flex:none;height:20px;overflow:hidden}
+.wsLab .nativeDeck .nativePreview{width:100%;height:auto;min-height:0;max-height:none;aspect-ratio:16/9;overflow:hidden;place-items:center;align-self:center;border:1px solid #34353d;border-radius:10px;background:#111216;box-shadow:0 12px 30px #0003}
+.wsLab .nativeDeck .nativePreview img{width:100%;height:100%;max-height:none;min-height:0;object-fit:contain}
+.wsLab .nativeDeck .nativePreview .notice{max-width:92%;color:#d7d8de}
+.wsLab .nativeDeck .nativeInspector{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow:hidden;padding:10px;border:1px solid #303138;border-radius:10px;background:#191a1f}
+.wsLab .nativeDeck .nativeInspectorHead{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.wsLab .nativeDeck .nativeInspectorHead strong{font-size:13px;font-weight:600}
+.wsLab .nativeDeck .nativeFields{display:flex;flex:1;flex-direction:column;gap:7px;min-width:0;min-height:80px;max-height:none;overflow:auto;padding:0;background:transparent;scrollbar-width:thin;scrollbar-color:#55565d transparent}
+.wsLab .nativeDeck .nativeFields textarea{width:100%;min-height:56px;height:auto;max-height:180px;margin:0;padding:9px 10px;resize:vertical;border:1px solid #393a42;border-radius:8px;background:#202126;color:#e9e9ee;font:13px/1.45 "Segoe UI";outline:none}
+.wsLab .nativeDeck .nativeFields textarea:focus{border-color:#7487ff;box-shadow:0 0 0 2px #7487ff22}
+.wsLab .nativeDeck .nativeFields textarea:disabled{opacity:.6}
+.wsLab .nativeDeck .awNotes{flex:none;min-height:92px;margin:0;padding:8px 0 0;border-top:1px solid #303138}
+.wsLab .nativeDeck .awNotes textarea{width:100%;min-height:62px;max-height:140px;padding:7px 8px;border:1px solid #393a42;border-radius:8px;background:#202126;color:#e9e9ee;resize:vertical}
+.wsLab .nativeDeck .awColorWell:focus-visible,.wsLab .nativeDeck .goRibbon button:focus-visible,.wsLab .nativeDeck textarea:focus-visible{outline:2px solid #8494ff;outline-offset:2px}
+.wsLab .nativeDeck .goShow{width:min(94vw,1440px);max-width:94vw;padding:16px;border:1px solid #34353d;border-radius:14px;background:#101114;color:#eee}
+.wsLab .nativeDeck .goShow img{width:100%;height:auto;max-height:82vh;object-fit:contain}
+.wsLab .nativeDeck .goShow .row{justify-content:center;flex-wrap:wrap}
+@media(max-width:980px){
+ .wsLab .nativeDeck .nativeBody{grid-template-columns:108px minmax(0,1fr) 230px;gap:7px}
+ .wsLab .nativeDeck .goRibbon .goBands{max-height:100px}
+}
+@media(max-width:760px){
+ .wsLab .nativeDeck{height:auto;min-height:0;overflow:visible}
+ .wsLab .nativeDeck .nativeBody{grid-template-columns:100px minmax(0,1fr);grid-template-rows:minmax(230px,1fr) auto;height:auto;min-height:0;overflow:visible}
+ .wsLab .nativeDeck .goFilm{grid-column:1;grid-row:1;max-height:60vh}
+ .wsLab .nativeDeck .awSlidePage{grid-column:2;grid-row:1;min-height:240px}
+ .wsLab .nativeDeck .nativeInspector{grid-column:2;grid-row:2;max-height:330px}
+ .wsLab .nativeDeck .nativeFields{max-height:190px}
+ .wsLab .nativeDeck .goRibbon .goBands{max-height:94px}
+}
+@media(max-width:520px){
+ .wsLab .nativeDeck .nativeBody{display:flex;flex-direction:column;gap:8px}
+ .wsLab .nativeDeck .goFilm{flex-direction:row;max-height:118px;overflow-x:auto;overflow-y:hidden}
+ .wsLab .nativeDeck .goFilm button.awThumb{flex:none;width:130px;min-height:82px}
+ .wsLab .nativeDeck .nativeInspector{max-height:330px}
+ .wsLab .nativeDeck .goRibbon .goTabs{max-width:100%}
+ .wsLab .nativeDeck .goRibbon .goBands{max-height:92px}
+}

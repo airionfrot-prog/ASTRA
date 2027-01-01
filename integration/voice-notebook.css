@@ -1,0 +1,8 @@
+.wsLab .vo .vo-step.vo-paragraph{display:block;position:relative;padding:0 0 12px}
+.wsLab .vo .vo-step.vo-paragraph time{position:absolute;right:9px;top:2px;z-index:1;font-size:10px;font-variant-numeric:tabular-nums}
+.wsLab .vo .vo-step.vo-paragraph>div{border:0;border-top:1px solid #ffffff14;padding:10px 10px 4px;border-radius:4px}
+.wsLab .vo .vo-step.vo-paragraph>div:before{display:none}
+.wsLab .vo .vo-step.vo-paragraph strong{font-size:17px;padding-right:60px;overflow-wrap:anywhere;letter-spacing:-.3px}
+.wsLab .vo .vo-step.vo-paragraph p{font:15px/1.58 "Segoe UI",sans-serif;color:#dedee2;margin-bottom:9px}
+.wsLab .vo .vo-step.vo-paragraph b{font-weight:620;color:#fff}
+.wsLab .vo .vo-step.vo-paragraph:hover>div{background:#ffffff09}

@@ -1,0 +1,36 @@
+
+# ASTRID assistant - scoped local tools only
+- insert:
+    - id: preset-astrid
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: astrid
+        name: ASTRID
+        description: Личный помощник. Память, задачи, учёба, документы, презентации и таблицы. Без терминала и управления мышью.
+        order: 0
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: Ты — ASTRID. Помогай пользователю работать с его данными на русском языке.
+              includeRuntimeContext: true
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow: [astrid_grade_add, astrid_agenda, astrid_study_progress, astrid_memory_save, astrid_document_create, astrid_office_create, astrid_office_read, astrid_document_replace, astrid_slide_write, astrid_cell_write, astrid_courses, astrid_list, astrid_search, astrid_folders, astrid_read, astrid_create, astrid_update, astrid_delete, astrid_restore, astrid_widgets]
+          - id: astrid-personal-tools
+            name: dsh-astrid-memory
+            config:
+              personal: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'

@@ -1,0 +1,2 @@
+astrid/core/audio_win/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+harness-distribution/*.zip filter=lfs diff=lfs merge=lfs -text
