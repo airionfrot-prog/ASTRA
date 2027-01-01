@@ -1,0 +1,86 @@
+/* ASTRID APP — use shared theme tokens, keep a quiet light workspace. */
+:root{--desktop-accent:#d82d35;--desktop-focus:#b9232b}
+body{min-width:320px}
+button,input,textarea,select{font-size:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--desktop-focus);outline-offset:3px}
+button[disabled]{cursor:not-allowed}
+.station .mast,.calendar-shell>header{min-height:64px;height:auto;background:var(--panel);box-shadow:none;border-bottom:1px solid var(--line);gap:16px}
+.station .mast{padding-block:7px;min-height:65px}
+.station .brandLink{font-size:21px;letter-spacing:-.055em}
+.station .edition{align-self:center;margin:0;color:var(--muted);font:10px var(--mono);letter-spacing:.09em;border:1px solid var(--line);padding:3px 6px}
+.station .stationTabs{gap:clamp(12px,2.1vw,30px);height:45px}
+.station .stationTabs button{height:45px;font-size:13px;font-weight:650;border-bottom:2px solid transparent;letter-spacing:-.01em}
+.station .stationTabs button[aria-pressed=true]{color:var(--ink);border-color:var(--desktop-accent)}
+.station .stationTabs small{color:var(--muted);border-radius:3px}
+.station .mastTools .ask{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.station .mastTools .ask:hover{background:var(--desktop-focus);border-color:var(--desktop-focus);color:white}
+.station .mastTools button:not(.ask),.stationTools button,.tileActions button{border-radius:6px;border-color:var(--line)}
+.station .mastTools button:focus-visible,.station .mastTools .ask:focus-visible{outline-offset:3px}
+.station .stationBody{width:min(92%,1400px);margin-bottom:36px}
+.station .hero{margin:12px 0 0;isolation:isolate}
+.station .hero:before,.station .hero:after{background:var(--line);opacity:.7}
+.station .heroSide{border-color:var(--line);box-shadow:none}
+.station .heroSide small{color:var(--muted)}
+.station .askBar{border:1px solid var(--line);box-shadow:none;border-radius:12px;padding:8px;gap:8px}
+.station .askBar .go{border-radius:7px}
+.station .askBar .go:hover{background:var(--desktop-focus)}
+.station .askBar:focus-within{border-color:var(--desktop-focus)}
+.station .askBar input{min-width:0}
+.station .tiles{gap:12px;border:0}
+.station .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;--accent:var(--ink);min-height:171px;box-shadow:none}
+.station .tile:hover{background:var(--white)}
+.station .tile:before{display:none}
+.station .tileMeta{padding:10px 15px;border-bottom:1px solid var(--line)}
+.station .tileMeta small{font-size:10px;letter-spacing:.055em}
+.station .tileMeta small:first-child{color:var(--muted)}
+.station .tileLabel{padding:17px 15px 15px;align-items:flex-start}
+.station .tileLabel h2{color:var(--ink);font-size:20px;letter-spacing:-.035em;font-weight:750}
+.station .tileLabel p{font-size:13px;line-height:1.55}
+.station .tileArt{box-shadow:none;border:1px solid var(--line);border-radius:10px;background:var(--ink)}
+.station .tileActions button{min-height:35px;font:650 11px var(--sans);text-transform:none;letter-spacing:0}
+.station .tileActions button:hover:not(:disabled){color:var(--desktop-focus);border-color:var(--desktop-focus);background:var(--white)}
+.station .lineTitle{margin-block:24px 12px}
+.station .lineTitle small{color:var(--muted);font-size:11px;letter-spacing:.08em}
+.station .allModules{color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 16px}
+.station .allModules:hover{border-color:var(--desktop-accent);color:var(--desktop-focus)}
+.station .fileList{border-radius:12px;background:var(--panel);overflow:hidden}
+.station .fileLine{min-height:49px;gap:13px}
+.station .fileLine:hover{background:var(--hover)}
+.station .stationFoot{font-size:11px;min-height:42px}
+.station .stationFoot small:before{background:var(--muted)}
+.station .toolStamp{background:var(--panel)!important;color:var(--ink)!important;border:1px solid var(--line);box-shadow:none}
+.station .launchGrid>button{border-radius:8px}
+.station .chips button[aria-pressed=true]{border-bottom-color:var(--desktop-accent)}
+.calendar-shell .legacySchedule{margin-top:24px;border:1px solid var(--line);padding:16px}
+.calendar-shell .legacySchedule>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:750;gap:12px;list-style:none;padding:7px 0;min-height:38px}
+.calendar-shell .legacySchedule>summary::-webkit-details-marker{display:none}
+.calendar-shell .legacySchedule>summary:after{content:'＋';color:var(--muted);font:16px var(--mono)}
+.calendar-shell .legacySchedule[open]>summary:after{content:'−'}
+.calendar-shell .legacySchedule>summary small{font:10px var(--mono);color:var(--muted);margin-left:auto}
+.calendar-shell .legacySchedule>p{font-size:12px;color:var(--muted);margin-bottom:12px}
+.calendar-shell .legacySchedule .agenda{margin-top:12px}
+.calendar-shell .legacySchedule .agenda details{scroll-margin:88px}
+.calendar-shell .calDate[aria-current=date]>span{background:var(--desktop-accent)}
+.calendar-shell .calCell.selected{box-shadow:inset 0 0 0 2px var(--desktop-accent)}
+.calendar-shell .calEvent.personal{border-left-color:var(--desktop-accent)}
+.calendar-shell .legendPersonal i{background:var(--desktop-accent);border-color:var(--desktop-accent)}
+.calendar-shell .astridCalendar button:focus-visible,.astridCalDialog button:focus-visible{outline-color:var(--desktop-focus)}
+.appBoot{min-height:90dvh;display:grid;place-items:center;padding:24px}
+.appBoot>section{width:min(420px,100%);border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:29px;display:grid;gap:12px}
+.appBoot h1{font-size:30px;font-weight:800;letter-spacing:-.05em}
+.appBoot p{overflow-wrap:anywhere;color:var(--muted)}
+.appBoot button{border:1px solid var(--line);border-radius:6px;min-height:40px}
+@media(min-width:1000px){.station .tileLabel>div{min-width:0}}
+@media(max-width:980px){.station .tileLabel{padding:12px}.station .tileMeta{padding:9px 12px}.station .mast{gap:9px}}
+@media(max-width:800px){.station .mast{padding-block:8px}.station .stationTabs{height:42px;overflow-x:auto;justify-content:flex-start;gap:20px;min-width:0}.station .stationTabs button{height:42px}.station .stationTabs button:last-child{padding-right:7px}.station .stationBody{width:94%}.station .tile{min-height:155px}.calendar-shell>header{padding-inline:13px}}
+@media(max-width:540px){.station .stationTabs{gap:14px}.station .mastTools .ask{font-size:12px}.station .mastTools button span{display:none}.station .mastTools button{min-height:36px}.station .mastTools .sq{height:36px;width:36px}.station .lineTitle button{min-height:32px}.station .edition{display:none}.station .tileLabel h2{font-size:21px}}
+@media(prefers-reduced-motion:reduce){.station .orb,.station .tile,.calendar-shell *{transition:none!important;animation-duration:0.01ms!important}}
+.station .orbButton{color:var(--ink)}
+.station .orb>path:nth-child(36n+1){stroke:var(--desktop-accent);opacity:.8}
+.station .heroSide{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.station .heroSide:hover{border-color:var(--desktop-accent)}
+.station .heroSide b{font-size:14px}
+.station .slides button[aria-pressed=true]{color:var(--desktop-focus);border-bottom-color:var(--desktop-focus)}
+.station .tileArt{filter:saturate(.25)}
+.calendar-shell .legacySchedule>summary,.calendar-shell .legacySchedule>summary small{line-height:1.45}
+@media(max-width:540px){.calendar-shell>header .actions{margin-left:auto;max-width:100%;min-width:0}.calendar-shell .calendarMark{width:26px;height:26px;flex:none}}

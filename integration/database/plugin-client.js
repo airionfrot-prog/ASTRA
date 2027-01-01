@@ -55,6 +55,11 @@ window.__ModuleLoader__.load({id:"dsh-astrid-memory",factory(require){
  function connectDatabase(){
   const desktop=location.protocol==='dsh-app:'&&location.hostname==='app'
   if(!desktop&&(!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||!/^https?:$/.test(location.protocol)))return
+ function canonical(value){
+  if(Array.isArray(value))return '['+value.map(canonical).join(',')+']'
+  if(value!==null&&typeof value==='object')return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}'
+  return JSON.stringify(value)
+ }
  function initialUnion(local,remote){
   const merged=remote.slice()
   for(const item of local){
@@ -65,11 +70,14 @@ window.__ModuleLoader__.load({id:"dsh-astrid-memory",factory(require){
    if(r.academic==='progress'&&item.academic==='progress'){
     const combine=(a=[],b=[])=>{
      let n=0
-     while(n<a.length&&n<b.length&&JSON.stringify(a[n])===JSON.stringify(b[n]))n++
-     return [...a,...b.slice(n)]
+     while(n<a.length&&n<b.length&&canonical(a[n])===canonical(b[n]))n++
+     if(n<Math.min(a.length,b.length))throw Error('conflict')
+     return a.length>=b.length?a:b
     }
+    const rest=({id,grades,tests,...others})=>others
+    if(canonical(rest(item))!==canonical(rest(r)))throw Error('conflict')
     merged[i]={...item,...r,grades:combine(item.grades,r.grades),tests:combine(item.tests,r.tests)}
-   }else if(JSON.stringify(r,Object.keys(r).sort())!==JSON.stringify(item,Object.keys(item).sort()))throw Error('conflict')
+   }else if(canonical(r)!==canonical(item))throw Error('conflict')
   }
   return merged
  }
@@ -170,9 +178,10 @@ window.__ModuleLoader__.load({id:"dsh-astrid-memory",factory(require){
    finally{busy=false}
   }
   const timer=setInterval(tick,2000)
-  window.addEventListener('pagehide',tick)
+  const flushOnHide=()=>{tick().catch(()=>{})}
+  window.addEventListener('pagehide',flushOnHide)
   tick()
-  return ()=>{closed=true;clearInterval(timer);window.removeEventListener('pagehide',tick)}
+  return ()=>{closed=true;clearInterval(timer);window.removeEventListener('pagehide',flushOnHide)}
  }
 
  function apply(ctx){

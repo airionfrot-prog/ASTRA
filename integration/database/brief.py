@@ -1,10 +1,11 @@
 """Small, bounded runtime snapshot for the ASTRID agent."""
-from datetime import date
+from datetime import datetime
+from core.domain.lesson import ZONE
 import json
 
 
 def brief(db):
-    today=date.today().isoformat()
+    today=datetime.now(ZONE).date().isoformat()
     streams=dict(db.execute('SELECT name,revision FROM astrid_streams'))
     def clip(s,n):
         return ' '.join((s or '').split())[:n]

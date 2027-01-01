@@ -1,0 +1,43 @@
+{
+  "name": "dsh-astrid-penlab",
+  "version": "1.0.1",
+  "description": "ASTRID Pen Lab: private paper-to-centerline handwriting studio and deterministic tools for paginated plotter notes",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "python3 build.py",
+    "test": "node --test tests/scan.test.cjs tests/layout.test.cjs"
+  },
+  "files": [
+    "index.cjs",
+    "lib",
+    "studio.html",
+    "examples",
+    "docs",
+    "tests",
+    "build.py",
+    "cordis.patch.yml",
+    "README.md",
+    "assets/README.md",
+    "assets/Pen-Lab-Forms-A4.pdf"
+  ]
+}

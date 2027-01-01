@@ -16,11 +16,15 @@ from core.application.study import STUDY_ACTIONS, handle as study_action, list_b
 from core.adapters.storage import profile, backup
 from core.application.calendar import apply, agenda, compact, snapshot, month_overview
 from core.domain.lesson import normalize, ZONE
+from core.application.calendar_time import CalendarError
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def dispatch(db, folder, request):
+    if isinstance(request,dict) and request.get('op')=='calendar':
+        from core.application.calendar_api import handle as calendar_handle
+        return calendar_handle(db,folder,request)
     if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
         raise ValueError
     action = request.get('action')
@@ -111,6 +115,8 @@ def serve(folder):
                 if len(line)>1048576:
                     raise ValueError
                 result = dispatch(db, folder, json.loads(line.decode('utf8')))
+            except CalendarError as exc:
+                result={'error':exc.code,'detail':exc.detail}
             except Problem as exc:
                 result = {"error":str(exc)}
             except (ValueError,TypeError,OverflowError,RecursionError):
@@ -121,4 +127,5 @@ def serve(folder):
 
 
 if __name__ == '__main__':
-    serve(ROOT / ('.demo/review' if os.getenv('ASTRID_REVIEW') == '1' else '.demo'))
+    folder = Path(os.environ['ASTRID_DATA_DIR']).expanduser().resolve() if os.environ.get('ASTRID_DATA_DIR') else ROOT / ('.demo/review' if os.getenv('ASTRID_REVIEW') == '1' else '.demo')
+    serve(folder)

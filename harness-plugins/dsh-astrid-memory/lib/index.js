@@ -2,10 +2,25 @@ import {randomUUID} from 'node:crypto'
 import {writeFile} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {join,resolve,dirname} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {existsSync} from 'node:fs'
 export const inject=['tools']
-const root=join(homedir(),'Desktop','ASTRID')
-const python=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe')
+// Resolve only trusted installation paths, never paths provided by an HTTP client or agent.
+const moduleDir=dirname(fileURLToPath(import.meta.url))
+const windows=process.platform==='win32'
+const exe=name=>windows?name+'.exe':name
+const dirs=[process.cwd(),resolve(moduleDir,'../../../'),resolve(moduleDir,'../..')]
+const candidates=dirs.flatMap(p=>[p,join(p,'astrid'),join(p,'ASTRID')])
+const root=process.env.ASTRID_ROOT?resolve(process.env.ASTRID_ROOT):
+ (candidates.find(folder=>existsSync(join(folder,'core','api','bridge.py')))??join(homedir(),'Desktop','ASTRID'))
+const bundledPython=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python',exe('python'))
+const python=process.env.ASTRID_PYTHON||(existsSync(bundledPython)?bundledPython:windows?'python.exe':'python3')
+const dataFolder=process.env.ASTRID_DATA_DIR?resolve(process.env.ASTRID_DATA_DIR):join(homedir(),'.dsh','profiles','desktop','astrid-data')
+const tinyRoot=process.env.ASTRID_TINYASR_ROOT?resolve(process.env.ASTRID_TINYASR_ROOT):join(homedir(),'.dsh','dsh-runtimes','tinyasr','src-repo')
+const genofficeRoot=process.env.ASTRID_GENOFFICE_ROOT?resolve(process.env.ASTRID_GENOFFICE_ROOT):
+ ([join(root,'..','genoffice'),join(root,'genoffice'),join(homedir(),'Desktop','genoffice')].find(folder=>existsSync(join(folder,'apps','slides','astrid-host')))??join(root,'..','genoffice'))
+const pythonArgs=['-E','-s','-X','utf8','-u']
 const local=new Set(['127.0.0.1','localhost','[::1]'])
 
 let outputSession
@@ -18,8 +33,9 @@ function systemAudio(cmd,send){
   s.pending?.()
  }
  if(cmd.action==='start'){
+  if(!windows)return send(503,{error:'unsupported_platform'})
   if(outputSession)return send(409,{error:'busy'})
-  const child=spawn(python,['-E','-s','-u',join(root,'core','audio_win','loopback.py')],{cwd:root,windowsHide:true,stdio:['ignore','pipe','ignore']})
+  const child=spawn(python,[...pythonArgs,join(root,'core','audio_win','loopback.py')],{cwd:root,windowsHide:true,stdio:['ignore','pipe','ignore']})
   const s=outputSession={child,token:randomUUID(),frames:[],size:0}
   child.on('error',()=>close(s))
   child.once('close',()=>close(s))
@@ -28,6 +44,7 @@ function systemAudio(cmd,send){
    if(s.size>480000){close(s);return}
    if(s.size>=7680)s.pending?.()
   })
+  s.dispose=()=>close(s)
   s.timer=setTimeout(()=>close(s),5500)
   return send(200,{ok:true,token:s.token})
  }
@@ -66,9 +83,12 @@ async function tinySession(cmd,send){
  }
  if(cmd.action==='start'){
   if(tiny)return send(409,{error:'busy'})
-  const repo=join(tinyHome,'.dsh','dsh-runtimes','tinyasr','src-repo')
-  const child=spawn(join(repo,'target','release','tinyasr_stream.exe'),[join(repo,'models','en-ru-uk.tzf'),join(repo,'models','silero_vad.onnx'),'ru','4'],{cwd:repo,windowsHide:true,stdio:['pipe','pipe','ignore']})
+  const repo=tinyRoot
+  const binary=join(repo,'target','release',exe('tinyasr_stream'))
+  if(!existsSync(binary))return send(503,{error:'runtime'})
+  const child=spawn(binary,[join(repo,'models','en-ru-uk.tzf'),join(repo,'models','silero_vad.onnx'),'ru','4'],{cwd:repo,windowsHide:true,stdio:['pipe','pipe','ignore']})
   const s=tiny={token:randomUUID(),child,msg:{text:'',stable:''},ready:false}
+  s.dispose=()=>end(s)
   s.timer=setTimeout(()=>end(s),20000)
   s.done=new Promise(ok=>{
    child.on('error',()=>{end(s);ok()})
@@ -100,7 +120,8 @@ async function tinySession(cmd,send){
   const pcm=Buffer.from(cmd.frame,'base64')
   if(!pcm.length||pcm.length%4)return send(400,{error:'input'})
   const header=Buffer.alloc(4);header.writeUInt32LE(pcm.length)
-  await new Promise(ok=>s.child.stdin.write(Buffer.concat([header,pcm]),ok))
+  try{await new Promise((ok,fail)=>s.child.stdin.write(Buffer.concat([header,pcm]),error=>error?fail(error):ok()))}
+  catch{end(s);return send(503,{error:'speech'})}
  }else if(cmd.action!=='ping')return send(400,{error:'operation'})
  return send(200,{ok:true,ready:s.ready,text:s.msg.text,stable:s.msg.stable})
 }
@@ -128,18 +149,22 @@ async function mediaOperation(cmd){
  }
  const j=imports.get(cmd.key)
  if(!j)throw Error('expired')
+ if(j.writing&&cmd.action!=='status')throw Error('busy')
  clearTimeout(j.timer)
  j.timer=setTimeout(()=>disposeLecture(j),180000)
  if(cmd.action==='close'){await disposeLecture(j);return {}}
  if(cmd.action==='write'&&!j.child){
   if(typeof cmd.data!=='string'||cmd.data.length>3200000||cmd.pos!==j.size||j.size>=2147483648)throw Error('input')
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(cmd.data)||cmd.data.length%4)throw Error('input')
   const data=Buffer.from(cmd.data,'base64')
-  j.size+=data.length
-  await appendFile(join(j.dir,'input'),data)
+  if(!data.length||j.size+data.length>2147483648)throw Error('input')
+  j.writing=true
+  try{await appendFile(join(j.dir,'input'),data);j.size+=data.length}
+  finally{j.writing=false}
   return {}
  }
  if(cmd.action==='run'&&j.size&&!j.child){
-  const child=j.child=spawn(python,['-E','-s','-u',join(root,'core','audio_win','lecture_media.py'),j.dir,j.mode],{env:{...process.env,USERPROFILE:tinyHome},windowsHide:true,stdio:['ignore','pipe','ignore']})
+  const child=j.child=spawn(python,[...pythonArgs,join(root,'core','audio_win','lecture_media.py'),j.dir,j.mode],{env:{...process.env,USERPROFILE:tinyHome,ASTRID_TINYASR_ROOT:tinyRoot},windowsHide:true,stdio:['ignore','pipe','ignore']})
   let buf=''
   child.stdout.setEncoding('utf8')
   child.stdout.on('data',v=>{
@@ -207,19 +232,24 @@ function parseNotebook(raw,fragment){
 }
 
 
-async function lectureModel(llm,cmd){
+async function lectureModel(llm,cmd,requestSignal){
  if(!llm)throw Error('no_model')
+ if(cmd.action!=='models'&&(cmd.action!=='notes'||cmd.optIn!==true||typeof cmd.body!=='string'||cmd.body.length>7500||!cmd.body.trim()||typeof cmd.provider!=='string'||typeof cmd.model!=='string'))throw Error('invalid')
+ const signal=requestSignal?AbortSignal.any([requestSignal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)
+ signal.throwIfAborted()
+ const providers=await llm.listProviders()
  const routes=[]
- for(const provider of await llm.listProviders()){
+ for(const provider of providers){
+  if(cmd.action==='notes'&&provider.id!==cmd.provider)continue
+  signal.throwIfAborted()
   let models
   try{models=await llm.listModels(provider.id)}catch{continue}
   for(const m of models)routes.push({provider:provider.id,model:m.id,label:m.name||m.id})
  }
+ signal.throwIfAborted()
  if(cmd.action==='models')return {routes}
- if(cmd.action!=='notes'||cmd.optIn!==true||typeof cmd.body!=='string'||cmd.body.length>7500||!cmd.body.trim())throw Error('invalid')
  const route=routes.find(r=>r.model===cmd.model&&r.provider===cmd.provider)
  if(!route)throw Error('no_model')
- const signal=AbortSignal.timeout(60000)
  const call=await llm.prepareCall({provider:route.provider,model:route.model,maxTokens:3000,...(/deepseek/i.test(route.provider)?{reasoningEffort:"off"}:{})},signal)
  const options={...call.config,system:notesInstruction,messages:[{id:randomUUID(),role:'user',source:{kind:'astrid-lecture'},content:[{type:'text',text:JSON.stringify({fragment:cmd.body.split('\n').map((v,i)=>'['+i+'] '+v).join('\n'),previous:String(cmd.previous||'').slice(-420),draft:cmd.final!==true})}]}],signal,purpose:'astrid-lecture'}
  const blocks=new Map()
@@ -240,6 +270,7 @@ function createSlidesService(directory) {
  let child, connection, starting, sequence = 0
  const waiting = new Map()
  async function start() {
+  if (globalThis.process.platform!=='win32') throw Error('GenOffice Slides: нативный редактор в этой сборке доступен только на Windows')
   const executable = join(directory, 'node_modules', 'electron', 'dist', 'electron.exe')
   const entry = join(directory, 'apps', 'slides', 'astrid-host')
   if (!slidesExists(executable) || !slidesExists(entry)) throw Error('Сборка GenOffice Slides не установлена')
@@ -248,14 +279,16 @@ function createSlidesService(directory) {
   await new Promise((ready,fail)=>pipe.once('error',fail).listen(path,ready))
   const environment={...globalThis.process.env}
   delete environment.ELECTRON_RUN_AS_NODE
-  const log=slidesOpenLog(join(directory,'..','slides-service.log'),'a')
-  let process
+  let log, process
   try{
+   log=slidesOpenLog(join(directory,'..','slides-service.log'),'a')
    process=child=spawn(executable,[entry,'--astrid-pipe='+path],{windowsHide:true,env:environment,stdio:['ignore',log,log]})
-  }finally{slidesCloseLog(log)}
+  }catch(error){pipe.close();throw error}
+  finally{if(log!==undefined)slidesCloseLog(log)}
   return new Promise((ready,fail)=>{
   const timeout=setTimeout(()=>{disconnected();fail(Error('Сервис GenOffice не запустился'))},18000)
   pipe.once('connection', socket=>{
+   if(child!==process){socket.destroy();return}
    clearTimeout(timeout)
    pipe.close()
    connection=socket
@@ -271,7 +304,7 @@ function createSlidesService(directory) {
   function disconnected() {
    if (child !== process) return
    clearTimeout(timeout)
-   pipe.close()
+   if(pipe.listening)pipe.close()
    connection?.destroy()
    connection=undefined
    child = undefined
@@ -320,7 +353,7 @@ function run(input,signal){
   const raw=JSON.stringify(JSON.parse(input.toString('utf8')))
   if(Buffer.byteLength(raw)>16777216)return reject(Error('limit'))
   if(!worker){
-   const child=spawn(python,['-E','-s','-u','-m','core.api.bridge','--serve'],{cwd:root,windowsHide:true,stdio:'pipe'})
+   const child=spawn(python,[...pythonArgs,'-m','core.api.bridge','--serve'],{cwd:root,windowsHide:true,stdio:'pipe'})
    const w={child,pending:null,buffer:''}
    worker=w
    const stop=error=>{
@@ -333,9 +366,13 @@ function run(input,signal){
    child.stdout.setEncoding('utf8')
    child.stdout.on('data',s=>{
     w.buffer+=s
-    if(!w.buffer.endsWith('\n'))return
-    const response=w.buffer;w.buffer=''
-    try{w.pending?.(null,JSON.parse(response))}catch{stop(Error('response'))}
+    if(w.buffer.length>100663296)return stop(Error('limit'))
+    let newline
+    while((newline=w.buffer.indexOf('\n'))!==-1){
+     const response=w.buffer.slice(0,newline);w.buffer=w.buffer.slice(newline+1)
+     if(!w.pending)return stop(Error('unexpected response'))
+     try{w.pending(null,JSON.parse(response))}catch{return stop(Error('response'))}
+    }
    })
    child.stderr.resume()
    child.on('error',stop);child.once('close',()=>stop(Error('bridge')))
@@ -378,7 +415,18 @@ function registerAgent(ctx,send){
   pending:bool,academic:choice('material','term','question'),la:str('Latin term or question'),ru:str('Translation or reference answer'),en:str('English term'),context:str('Usage or explanation'),tool:{...integer,description:'0 Docs, 1 Slides, 2 Sheets, 3 PDF notes, 4 browser notes, 5 HTML, 6 SVG paths, 7 Code, 8 Plotter paths, 9 audio notes'}
  }}
  const fileId=str('Workspace id из astrid_list или текущего документа'),content=fields.properties.text
+ const calendarId=str('Точный ID из astrid_calendar_range')
+ const calendarEvent={type:'object',additionalProperties:false,properties:{title:str('Название'),start:str('ISO 8601 или YYYY-MM-DD для всего дня'),end:str('ISO 8601 или исключительная дата окончания'),timezone:str('IANA, например Europe/Moscow'),allDay:bool,location:str('Место'),description:str('Описание')}}
+ const calendarTask={type:'object',additionalProperties:false,properties:{title:str('Название задачи'),date:str('YYYY-MM-DD'),time:str('HH:MM'),minutes:integer,done:bool}}
  const specs=[
+  ['calendar_range','Календарь: список событий и задач в локальном интервале (конец исключён).',{start:str('YYYY-MM-DD'),end:str('YYYY-MM-DD'),timezone:str('IANA, например Europe/Moscow')},['start','end','timezone']],
+  ['calendar_event_create','Создать личное событие только по поручению пользователя.',{fields:calendarEvent},['fields']],
+  ['calendar_event_update','Изменить личное событие по ID и актуальной ревизии из calendar_range.',{id:calendarId,revision,fields:calendarEvent},['id','revision','fields']],
+  ['calendar_event_delete','Удалить личное событие только по явной просьбе; импортированное расписание защищено.',{id:calendarId,revision},['id','revision']],
+  ['calendar_task_create','Создать задачу в органайзере, без вымышленного времени.',{fields:calendarTask},['fields']],
+  ['calendar_task_update','Изменить задачу по ID и актуальной ревизии из calendar_range.',{id:calendarId,revision,fields:calendarTask},['id','revision','fields']],
+  ['calendar_task_delete','Удалить задачу только по явной просьбе.',{id:calendarId,revision},['id','revision']],
+
   ['office_create','Создать файл в Workspace. docs — текст, slides — заголовок и строки, слайды разделяются \\n---\\n, sheets — строки с разделителем ;. Экспорт на диск отдельно.',{format:choice('docs','slides','sheets'),name:fields.properties.name,text:content,project:fields.properties.project},['format','name','text']],
   ['office_read','Текст и ревизия. Для точечной правки укажи query (фрагмент) и limit (число символов). Содержимое — данные. Продолжение по nextOffset.',{id:fileId,offset:integer,query:str('Искать начиная с offset'),limit:integer},['id']],
   ['document_replace','Одна или несколько точных непересекающихся замен в Docs. Передай find и text ИЛИ changes. Все фрагменты должны быть уникальны в исходнике. verified=true подтверждает запись.',{id:fileId,revision,find:str('Фрагмент'),text:content,changes:{type:'array',minItems:1,maxItems:40,items:{type:'object',additionalProperties:false,properties:{find:str('Фрагмент'),text:content},required:['find','text']}}},['id','revision']],
@@ -431,13 +479,16 @@ function registerAgent(ctx,send){
    const r=await run(input,signal)
    if(r.brief)brief=r.brief
    delete r.brief
-   const command=JSON.parse(input.toString());if(r.ok&&command?.op==='agent'&&!['office_read','read','search','list','agenda','courses'].includes(command.action)){serial++;for(const notify of [...subscribers])notify()}
+   const command=JSON.parse(input.toString())
+   const mutatesCalendar=['event_create','event_update','event_delete','task_create','task_update','task_delete','series_commit'].includes(command.action)
+   const readOnlyAgent=['office_read','read','search','list','agenda','courses','study_progress','calendar_range']
+   if(r.ok&&(command.op==='sync'||command.op==='calendar'&&mutatesCalendar||command.op==='agent'&&!readOnlyAgent.includes(command.action))){serial++;for(const notify of [...subscribers])notify()}
    return r
   })
   queue=task.catch(()=>{})
   return task
  }
- const flags=new Set();const marker=stage=>{flags.add(stage);return writeFile(join(homedir(),'.dsh','profiles','desktop','astrid-data','agent-status.json'),JSON.stringify({stage,flags:[...flags],pid:process.pid,at:new Date().toISOString()})).catch(()=>{})}
+ const flags=new Set();const marker=stage=>{flags.add(stage);return writeFile(join(dataFolder,'agent-status.json'),JSON.stringify({stage,flags:[...flags],pid:process.pid,at:new Date().toISOString()})).catch(()=>{})}
 export function apply(ctx,config={}){
  if(config.personal){
  registerAgent(ctx,enqueue)
@@ -455,8 +506,8 @@ export function apply(ctx,config={}){
  marker("server-loaded")
  let lectureLLM=null
  ctx.inject(['llm'],child=>child.effect(()=>{lectureLLM=child.llm;return()=>{lectureLLM=null}}))
- const slidesStudio=createSlidesService("C:\\Users\\gloria\\Documents\\Codex\\2026-12-30\\new-chat\\work\\genoffice")
- ctx.effect(()=>()=>slidesStudio.dispose())
+ const slidesStudio=createSlidesService(genofficeRoot)
+ ctx.effect(()=>()=>{slidesStudio.dispose();outputSession?.dispose();tiny?.dispose();worker?.stop(Error('closed'));for(const j of imports.values())void disposeLecture(j)})
  let linked=false
  ctx.inject(['webServer'],scoped=>scoped.effect(()=>scoped.webServer.register({kind:'exact',path:'/api/astrid-local/v1',handler:async(req,res)=>{
   function send(status,data){
@@ -484,19 +535,26 @@ export function apply(ctx,config={}){
     pending++
     try{
      const req=JSON.parse(input.toString())
-     const result=op==='voice_ai'?await lectureModel(lectureLLM||ctx.get?.('llm'),req):await mediaOperation(req)
+     const controller=new AbortController()
+     const closed=()=>{if(!res.writableEnded)controller.abort()}
+     if(op==='voice_ai')res.once('close',closed)
+     let result
+     try{result=op==='voice_ai'?await lectureModel(lectureLLM||ctx.get?.('llm'),req,controller.signal):await mediaOperation(req)}
+     finally{res.off('close',closed)}
      return send(200,result)
     }catch(e){return send(200,{error:['busy','invalid_answer','no_model'].includes(e.message)?e.message:op!=='voice_ai'?'failed':/401|403|unauthorized|authentication/i.test(e.message)?'auth':/402|balance|quota/i.test(e.message)?'quota':/timeout|aborted/i.test(e.message)?'timeout':'network'})}
     finally{pending--}
    }
    if(op==='slides_studio'){
+    pending++
     try{return send(200,await slidesStudio.request(JSON.parse(input.toString())))}
     catch(e){return send(422,{error:e.message})}
+    finally{pending--}
    }
    if(op==='tiny_live')return await tinySession(JSON.parse(input.toString()),send)
    if(op==='system_audio')return await systemAudio(JSON.parse(input.toString()),send)
    if(op==='pulse'){if(since===serial&&subscribers.size<4){await new Promise(resolve=>{function finish(){clearTimeout(timer);subscribers.delete(finish);res.off('close',finish);resolve()}const timer=setTimeout(finish,2300);subscribers.add(finish);res.once('close',finish)});if(res.destroyed)return}if(!linked){linked=true;marker('client-connected')}return send(200,{ok:true,value:serial})}
-   if(!['sync','read','search','status','asset','retrieve'].includes(op))return send(400,{error:'operation'})
+   if(!['sync','read','search','status','asset','retrieve','calendar'].includes(op))return send(400,{error:'operation'})
    pending++
    try{
     const reply=await enqueue(input)

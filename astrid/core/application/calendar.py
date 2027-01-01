@@ -44,12 +44,26 @@ def apply(db, rows, origin='fixture', preview=False, changes=None):
 
 
 def agenda(db, selected):
-    return db.execute("""SELECT o.origin,o.updated_at,o.revision,o.id,o.subject,o.room,o.cohort,o.subgroup,
-        o.start_local,o.end_local,o.all_day,o.anchor,s.definition
+    from datetime import date, timedelta
+    from core.application.calendar_time import bounds, wall_string
+    end=(date.fromisoformat(selected)+timedelta(days=1)).isoformat()
+    zone,left,right=bounds(selected,end)
+    rows=db.execute("""SELECT o.origin,o.updated_at,o.revision,o.id,o.subject,o.room,o.cohort,o.subgroup,
+        o.start_local,o.end_local,o.all_day,o.anchor,s.definition,o.starts_at,o.ends_at
         FROM occurrences o LEFT JOIN schedules s ON s.space_id=o.space_id AND s.uid=o.schedule_uid
-        WHERE o.space_id='demo' AND o.deleted_at IS NULL AND (substr(o.start_local,1,10)=?
-        OR (o.all_day=1 AND o.start_local<? AND o.end_local>?)) ORDER BY o.all_day DESC,o.starts_at,o.id""",
-        (selected,selected,selected)).fetchall()
+        WHERE o.space_id='demo' AND o.deleted_at IS NULL AND
+        ((o.all_day=1 AND o.start_local<? AND o.end_local>?) OR
+         (o.all_day=0 AND ?<? AND o.starts_at<? AND o.ends_at>?))
+        ORDER BY o.all_day DESC,o.starts_at,o.id""",(end,selected,left,right,right,left)).fetchall()
+    result=[]
+    for r in rows:
+        if r[10]:
+            result.append(r[:13])
+        else:
+            local_start=wall_string(datetime.fromisoformat(r[13]).astimezone(zone))
+            local_end=wall_string(datetime.fromisoformat(r[14]).astimezone(zone))
+            result.append((*r[:8],local_start,local_end,*r[10:13]))
+    return result
 
 
 def compact(rows):
@@ -62,20 +76,19 @@ def day(db, date):
 
 def month_overview(db, selected):
     from datetime import date, timedelta
-    first = date.fromisoformat(selected).replace(day=1)
-    since = first - timedelta(days=min(6, first.toordinal()-1))
-    until = first + timedelta(days=min(36, (date.max-first).days))
-    rows = db.execute("""SELECT start_local,end_local,subject,room,all_day
-        FROM occurrences WHERE space_id='demo' AND deleted_at IS NULL AND start_local < ?
-        AND end_local > ? ORDER BY all_day DESC,starts_at,id""",
-        (until.isoformat()+'T24',since.isoformat()))
-    result = []
-    for start,end,title,room,all_day in rows:
-        if all_day:
-            day_date = max(since,date.fromisoformat(start))
-            while day_date<=until and day_date.isoformat()<end:
-                result.append((day_date.isoformat(),'Весь день',title,room))
-                day_date += timedelta(days=1)
-        else:
-            result.append((start[:10],start[11:16],title,room))
+    from core.application.calendar_api import calendar_range
+    first=date.fromisoformat(selected).replace(day=1)
+    since=first-timedelta(days=6)
+    until=first+timedelta(days=37)
+    result=[]
+    for e in calendar_range(db,since.isoformat(),until.isoformat())['events']:
+        start,end=e['start'],e['end']
+        current=max(since,date.fromisoformat(start[:10]))
+        last=date.fromisoformat(end[:10])
+        if e['allDay'] or (len(end)>10 and end[11:]=='00:00:00'):
+            last-=timedelta(days=1)
+        while current<until and current<=last:
+            label='Весь день' if e['allDay'] else (start[11:16] if current.isoformat()==start[:10] else '00:00')
+            result.append((current.isoformat(),label,e['title'],e['location']))
+            current+=timedelta(days=1)
     return result

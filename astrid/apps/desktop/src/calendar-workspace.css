@@ -1,0 +1,149 @@
+/* ASTRID calendar: mono surfaces, restrained accent, responsive native controls. */
+.astridCalendar{--cal-bg:var(--surface);--cal-card:var(--panel);--cal-text:var(--ink);--cal-dim:var(--muted);--cal-line:var(--line);--cal-accent:var(--blue);min-width:0;color:var(--cal-text);margin:18px 0 28px}
+.astridCalendar *, .astridCalDialog *{box-sizing:border-box}
+.astridCalendar h1,.astridCalendar h2,.astridCalendar p{margin:0}
+.calTop{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:12px 0 26px}
+.calKicker{font:11px var(--mono);letter-spacing:.11em;color:var(--cal-dim);margin-bottom:10px}
+.calKicker span{color:var(--cal-accent)}
+.calTop h1{font-size:clamp(34px,4.4vw,60px);line-height:1.04;letter-spacing:-.055em;font-weight:780;text-transform:none}
+.calTop h1:first-letter{text-transform:uppercase}
+.calTop p{font-size:14px;color:var(--cal-dim);margin-top:9px}
+.calCreate,.calToolbar,.calPaging,.calTabs,.calZone,.calFilters,.calFilters>div{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.astridCalendar button,.astridCalDialog button{border:1px solid var(--cal-line,var(--line));border-radius:8px;min-height:36px;padding:7px 12px;font-size:13px;font-weight:650;background:transparent;color:inherit;transition:background .12s,border-color .12s;cursor:pointer}
+.astridCalendar button:focus-visible,.astridCalDialog :is(button,input,textarea):focus-visible{outline:2px solid var(--cal-accent,var(--blue));outline-offset:3px}
+.astridCalendar button:hover:not(:disabled),.astridCalDialog button:hover:not(:disabled){background:var(--hover);border-color:var(--cal-accent,var(--blue))}
+.astridCalendar button:disabled,.astridCalDialog button:disabled{opacity:.55;cursor:default}
+.astridCalendar button.calPrimary,.astridCalDialog button.calPrimary{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.astridCalendar button.calPrimary:hover:not(:disabled),.astridCalDialog button.calPrimary:hover:not(:disabled){background:var(--blue);color:white;border-color:var(--blue)}
+.astridCalendar button.calSecondary{background:var(--panel)}
+.calToolbar{justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);gap:12px}
+.calPaging{flex-wrap:nowrap}
+.calPaging button:first-child,.calPaging button:nth-child(3){font-size:23px;line-height:1;width:36px;padding:0}
+.astridCalendar .calPaging input{font:12px var(--mono);min-height:36px;width:135px;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit}
+.calTabs{padding:3px;border:1px solid var(--line);border-radius:10px;gap:0;flex-wrap:nowrap;background:var(--panel)}
+.calTabs button{border-color:transparent;border-radius:6px;min-height:30px}
+.calTabs button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.calZone{gap:6px}
+.calZone label{display:flex;align-items:center;gap:7px;color:var(--muted);font:11px var(--mono);letter-spacing:.03em}
+.astridCalendar .calZone input{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px;min-height:36px;width:145px;font:12px var(--mono);color:var(--ink)}
+.calZone button{font-size:11px}
+.calFilters{justify-content:space-between;padding:0 0 12px;gap:10px}
+.calFilters>div{gap:6px}
+.calFilters button{min-height:32px;font-size:12px;padding:5px 9px;border-radius:6px;border-color:transparent;color:var(--muted)}
+.calFilters button[aria-pressed=true]{border-color:var(--line);background:var(--panel);color:var(--ink)}
+.calFilters>label{margin-left:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
+.calFilters input,.calTask input,.astridCalDialog input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;flex:none;margin:0}
+.calBoard{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,27%);gap:16px}
+.calMonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:solid var(--line);border-width:1px 0 0 1px;align-content:start;min-width:0;background:var(--panel)}
+.calWeekday{padding:10px 9px;color:var(--cal-dim);font:11px var(--mono);border:solid var(--line);border-width:0 1px 1px 0;text-transform:uppercase}
+.calWeekday.rest{color:var(--cal-accent)}
+.calCell{min-width:0;min-height:132px;border:solid var(--line);border-width:0 1px 1px 0;padding:4px 5px 6px;display:flex;flex-direction:column;gap:3px;position:relative}
+.calCell.selected{box-shadow:inset 0 0 0 2px var(--blue);background:var(--blue-soft)}
+.calCell.outside .calDate{color:var(--muted);opacity:.75}
+.astridCalendar button.calDate{border:0;min-height:29px;display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;padding:2px 4px;gap:3px;flex-wrap:wrap;background:none}
+.calDate>span{display:grid;place-items:center;min-width:25px;height:25px;font:14px var(--mono);font-weight:550}
+.calDate[aria-current=date]>span{background:var(--cal-accent);color:white;border-radius:50%}
+.calDate i{font:7px var(--mono);letter-spacing:.02em;color:var(--cal-accent);font-style:normal;display:none}
+@media(min-width:1450px){.calDate i{display:block}}
+.calCell>div{display:grid;gap:3px;max-width:100%;min-width:0}
+.astridCalendar button.calEvent{display:flex;align-items:flex-start;flex-direction:column;text-align:left;gap:2px;margin:0;padding:8px 10px 8px 12px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:8px;background:var(--panel);width:100%;color:var(--ink);min-height:48px;min-width:0}
+.astridCalendar button.calEvent.personal{border-left-color:var(--blue)}
+.astridCalendar button.calEvent.allday{background:var(--white)}
+.calEvent small{font:11px var(--mono);letter-spacing:0;color:var(--muted);text-transform:none}
+.calEvent b{font:650 13px/1.35 var(--sans);max-width:100%;overflow-wrap:anywhere}
+.calEvent span,.calTask span{font-size:11px;color:var(--muted)}
+.calCell button.calEvent{padding:3px 4px;border:0;border-left:2px solid var(--muted);border-radius:3px;min-height:32px;gap:0;overflow:hidden}
+.calCell button.calEvent.personal{border-left-color:var(--blue)}
+.calCell button.calEvent b{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calCell .calEvent small{font-size:9px}
+.astridCalendar button.calMore{font:10px var(--mono);padding:0 4px;min-height:19px;border:0;color:var(--blue);text-align:left}
+.calInspector{background:var(--panel);border:1px solid var(--line);padding:16px;min-width:0;display:flex;flex-direction:column;gap:8px;align-self:start;position:sticky;top:82px}
+.calInspectorHead{padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:3px}
+.calInspectorHead>small{font:10px var(--mono);color:var(--muted);letter-spacing:.07em}
+.calInspectorHead h2{font-size:22px;letter-spacing:-.035em;margin:7px 0;font-weight:750}
+.calInspectorHead h2:first-letter{text-transform:uppercase}
+.calInspectorHead p{color:var(--muted);font:11px var(--mono)}
+.calInspector .calOpDay{margin-top:6px;align-self:stretch}
+.calTask{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:7px 9px;min-width:0}
+.astridCalendar .calTask>button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;border:0;padding:0;text-align:left;min-height:25px;font-size:12px;overflow:hidden}
+.calTask b{font-weight:600;max-width:100%;overflow-wrap:anywhere}
+.calTask.done b{text-decoration:line-through;color:var(--muted)}
+.calCell .calTask{padding:3px;gap:3px;border-radius:3px}
+.calCell .calTask input{width:12px;height:12px}
+.calCell .calTask>button{font-size:10px;min-height:15px;display:block;white-space:nowrap;text-overflow:ellipsis}
+.calCell .calTask b{white-space:nowrap}
+.calWeekScroll{overflow-x:auto;border:1px solid var(--line);scrollbar-width:thin}
+.calWeek{display:grid;grid-template-columns:repeat(7,minmax(112px,1fr));gap:0;min-width:800px;background:var(--panel)}
+.calWeekDay{min-height:410px;border-right:1px solid var(--line);padding:7px;display:flex;flex-direction:column;gap:7px}
+.calWeekDay:last-child{border-right:0}
+.calWeekDay.selected{background:var(--blue-soft)}
+.astridCalendar .calWeekHead{border:0;display:flex;flex-direction:column;gap:3px;align-items:center;padding:12px 4px}
+.calWeekHead span{font:11px var(--mono);text-transform:uppercase;color:var(--muted)}
+.calWeekHead strong{font:32px var(--mono);letter-spacing:-.08em}
+.calWeekHead[aria-current=date] strong{color:var(--blue)}
+.calWeekAll{display:grid;gap:4px;min-height:58px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.calWeekAll>small{font:10px var(--mono);color:var(--muted)}
+.calWeekDay .calEvent{padding:6px!important}
+.calWeekDay .calTask{padding:5px}
+.astridCalendar button.calAddSmall{font-size:11px;border-style:dashed;margin-top:auto}
+.calDay{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}
+.calDay>div{display:flex;flex-direction:column;gap:8px;padding:16px;background:var(--panel);border:1px solid var(--line)}
+.calDayHeading{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 0 13px;margin:0 0 6px}
+.calDayHeading small,.calDayHeading span{font:11px var(--mono);color:var(--muted)}
+.calEmpty{color:var(--muted);padding:18px 4px;font-size:13px;line-height:1.55}
+.calLegend{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px;color:var(--muted);font:10px var(--mono)}
+.calLegend span{display:flex;gap:5px;align-items:center}
+.calLegend i{width:8px;height:8px;border:1px solid var(--muted);background:var(--muted)}
+.calLegend .legendPersonal i{background:var(--blue);border-color:var(--blue)}
+.calLegend .legendTask i{background:none}
+.calLegend>small{margin-left:auto;font-size:10px}
+.calError,.calMigration{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line);border-left:3px solid var(--red);margin:10px 0;background:var(--panel);font-size:13px;overflow-wrap:anywhere}
+.calMigration{border-left-color:var(--blue)}
+.calMigration p{font-size:12px;color:var(--muted)}
+.calLoading{font-size:12px;color:var(--muted);padding:7px 0}
+.astridCalDialog{--cal-line:var(--line);width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:24px;overflow:auto}
+.astridCalDialog::backdrop{background:#0007;backdrop-filter:blur(2px)}
+.calDialogTop{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:16px}
+.calDialogTop h2{font-size:28px;line-height:1.2;letter-spacing:-.04em;margin:5px 0}
+.calDialogTop>div>small{font:10px var(--mono);color:var(--blue)}
+.astridCalDialog button.calClose{padding:0;width:36px;font-size:20px;align-self:start;line-height:1}
+.astridCalDialog form{display:flex;flex-direction:column;gap:12px}
+.astridCalDialog label{display:grid;gap:5px;font:650 12px var(--sans);color:var(--ink);margin:0}
+.astridCalDialog label small{font:11px var(--sans);color:var(--muted);letter-spacing:0;text-transform:none}
+.astridCalDialog :is(input:not([type=checkbox]),textarea){background:var(--white);border:1px solid var(--line);border-radius:7px;padding:9px 10px;min-height:40px;width:100%;color:var(--ink);margin:0}
+.astridCalDialog textarea{resize:vertical;min-height:75px}
+.calPair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.astridCalDialog label.calCheck{display:flex;align-items:center;gap:8px}
+.calDialogActions{display:flex;align-items:center;gap:7px;margin-top:5px}
+.calDialogActions>span{flex:1}
+.astridCalDialog button.calDelete{color:var(--red)}
+@media(max-width:1120px){.calBoard{grid-template-columns:1fr}.calInspector{position:static}.calMonth .calCell{min-height:112px}.calZone{flex-basis:100%}}
+@media(max-width:650px){.astridCalendar{margin-top:10px}.calTop{align-items:flex-start;flex-direction:column;gap:16px}.calTop h1{font-size:36px}.calToolbar{gap:10px}.calPaging{width:100%;justify-content:space-between}.calPaging input{flex:1}.calMonth .calCell{min-height:83px;padding:2px}.calWeekday{padding:6px 3px;text-align:center}.calCell button.calDate{justify-content:center;padding:0}.calCell .calEvent small{font-size:8px}.calCell button.calEvent b{font-size:9px}.calCell .calTask>button{font-size:9px}.calCell .calTask{padding:2px}.calCell .calTask input{display:none}.calFilters label{margin-left:0}.calDay{grid-template-columns:1fr}.calPair{grid-template-columns:1fr}.calMigration{align-items:flex-start;flex-direction:column}.calLegend>small{margin-left:0}}
+@media(max-width:420px){.calCell button.calEvent b,.calCell .calTask b{max-width:100%;font-size:8px}.calCell .calEvent small{display:none}.calCell button.calEvent{min-height:18px}.calMonth .calCell{min-height:74px}.calTabs button{padding:4px 9px}.calZone label{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.astridCalendar *,.astridCalDialog *{transition:none!important}}
+.calOffsets{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.calOffsets summary{cursor:pointer;font-size:12px;min-height:22px}
+.calOffsets p{font-size:11px;color:var(--muted);margin:7px 0}
+/* Override legacy calendar-only top nav styles inherited from style.css. */
+.astridCalendar nav.calTabs{position:static;left:auto;bottom:auto;transform:none;height:auto;gap:0;align-self:center}
+.astridCalendar nav.calTabs button{border-bottom-width:1px}
+.astridCalendar nav.calTabs button[aria-pressed=true]{border-color:transparent;color:var(--surface)}
+.astridCalendar{--blue:#d82d35;--blue-soft:#fcf0f0}
+.astridCalendar .calCell.selected{background:#fcf0f0}
+.astridCalDialog{--blue:#d82d35}
+.astridCalendar .calCell{min-height:clamp(96px,12vh,132px);display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch}
+.astridCalendar .calEvent.personal{border-left-color:var(--blue)}
+.calendar-shell>header{height:auto;min-height:64px;padding-top:7px;padding-bottom:7px;flex-wrap:wrap}
+.calendar-shell>main{width:min(100%,1500px);max-width:1500px;padding-inline:clamp(16px,3vw,48px)}
+@media(max-width:650px){.astridCalendar .calCell{min-height:83px}}
+@media(max-width:420px){.astridCalendar .calCell{min-height:74px}}
+.astridCalendar nav.calTabs button[aria-pressed=true]:hover:not(:disabled){background:var(--ink);color:var(--surface);border-color:transparent}
+.astridCalendar nav.calTabs button{transition:none}
+.astridCalendar button.calMobileCount{display:none}
+@media(max-width:540px){
+ .calCell .calEvent,.calCell .calTask,.calCell button.calMore{display:none!important}
+ .astridCalendar button.calMobileCount{display:flex;align-items:center;justify-content:center;gap:4px;padding:3px 1px;width:100%;border:0;min-height:22px;font:11px var(--mono);color:var(--ink)}
+ .calMobileCount i{width:5px;height:5px;border-radius:50%;background:var(--blue)}
+ .calDate>span{font-size:13px}
+}
+@media(min-width:1050px){.calCell button.calEvent b,.calCell .calTask>button{font-size:11px}.calCell .calEvent small{font-size:10px}}

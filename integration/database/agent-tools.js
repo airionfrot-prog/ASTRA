@@ -14,7 +14,18 @@ function registerAgent(ctx,send){
   type:str('Memory or study material type'),collection:str('Memory collection'),source:str('Source reference'),
   pending:bool,academic:choice('material','term','question'),la:str('Latin term or question'),ru:str('Translation or reference answer'),en:str('English term'),context:str('Usage or explanation'),tool:{...integer,description:'0 Docs, 1 Slides, 2 Sheets, 3 PDF notes, 4 browser notes, 5 HTML, 6 SVG paths, 7 Code, 8 Plotter paths, 9 audio notes'}
  }}
+ const calendarId=str('Точный ID из astrid_calendar_range')
+ const calendarEvent={type:'object',additionalProperties:false,properties:{title:str('Название'),start:str('ISO 8601 или YYYY-MM-DD для всего дня'),end:str('ISO 8601 или исключительная дата окончания'),timezone:str('IANA, например Europe/Moscow'),allDay:bool,location:str('Место'),description:str('Описание')}}
+ const calendarTask={type:'object',additionalProperties:false,properties:{title:str('Название задачи'),date:str('YYYY-MM-DD'),time:str('HH:MM'),minutes:integer,done:bool}}
  const specs=[
+  ['calendar_range','Календарь: список событий и задач в локальном интервале (конец исключён).',{start:str('YYYY-MM-DD'),end:str('YYYY-MM-DD'),timezone:str('IANA, например Europe/Moscow')},['start','end','timezone']],
+  ['calendar_event_create','Создать личное событие только по поручению пользователя.',{fields:calendarEvent},['fields']],
+  ['calendar_event_update','Изменить личное событие по ID и актуальной ревизии из calendar_range.',{id:calendarId,revision,fields:calendarEvent},['id','revision','fields']],
+  ['calendar_event_delete','Удалить личное событие только по явной просьбе; импортированное расписание защищено.',{id:calendarId,revision},['id','revision']],
+  ['calendar_task_create','Создать задачу в органайзере, без вымышленного времени.',{fields:calendarTask},['fields']],
+  ['calendar_task_update','Изменить задачу по ID и актуальной ревизии из calendar_range.',{id:calendarId,revision,fields:calendarTask},['id','revision','fields']],
+  ['calendar_task_delete','Удалить задачу только по явной просьбе.',{id:calendarId,revision},['id','revision']],
+
   ['grade_add','Добавить одну оценку 2–5 в локальный журнал Study OS по явной просьбе. Например «добавь 5 по анатомии» — course study-1, grade 5. Не повторять после успеха.',{course:str('study-1 или точное название дисциплины'),grade:integer},['course','grade']],
   ['agenda','Расписание и задачи органайзера на день. Без аргументов — сегодня.',{date:str('today, tomorrow или YYYY-MM-DD')},[]],
   ['study_progress','Текущие оценки, средний балл, самопроверки и темы для повторения в Study OS.',{course:str('study-1 или название дисциплины')},['course']],

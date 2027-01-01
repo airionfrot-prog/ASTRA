@@ -2,7 +2,8 @@ import React,{useEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Orb,TileArt,Glyph} from './art'
 import {MediaDesk,Plotter,shelf,fresh,type EntryFile} from './desk'
-import {Tasks,Focus,Practice,Graph} from './extras'
+import {Focus,Practice,Graph} from './extras'
+import {calendarRpc,addDays,MOSCOW,localArray,type CalendarRange,type CalendarTask} from './calendar-api'
 import './station.css'
 import {Switch,Workspace,sections} from './workspace'
 
@@ -45,7 +46,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
  const [edit,editFile]=useState<EntryFile>()
  const [section,title]=useState('')
  const [motion,animate]=useState(localStorage.getItem('motion')!=='off')
- const [pins,pin]=useState<number[]>(()=>JSON.parse(localStorage.getItem('pins-'+profile)||'[]'))
+ const [pins,pin]=useState<number[]>(()=>localArray<number>('pins-'+profile))
  const [scene,slide]=useState(0)
  const next=lessons.find(([,end])=>end&&end>new Date().toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}))||lessons.find(([from])=>from==='Весь день')
  const dialog=useRef<HTMLDialogElement>(null)
@@ -75,7 +76,8 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
   if(i===4)calendar()
   if(i===5)popup('Плоттер')
   if(i===6)dictionary()
-  if([7,8,10,11].includes(i))popup(modules[i][1])
+  if(i===7)calendar()
+  if([8,10,11].includes(i))popup(modules[i][1])
   if(i===9)select(3)
  }
  function open(i:number){
@@ -87,7 +89,11 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
  // The dashboard uses a short preview. The full list remains available in Files.
  const list=match.filter(f=>page===3?f.kind==='link':(!filter||f.kind===filter))
  const records=(page===3||filter&&filter!=='note')?[]:hits
- const tasks:{title:string,done:boolean}[]=JSON.parse(localStorage.getItem('tasks-'+profile)||'[]')
+ const [plannedTasks,setPlannedTasks]=useState<CalendarTask[]>([])
+ useEffect(()=>{let active=true;if(today){void calendarRpc<CalendarRange>('range',{start:today,end:addDays(today,1),timezone:MOSCOW}).then(r=>{if(active)setPlannedTasks(r.tasks||[])}).catch(()=>{if(active)setPlannedTasks([])})}return ()=>{active=false}},[today,profile])
+ const transferred=localArray<string>('astrid-calendar-transferred-'+profile)
+ const legacyTasks=localArray<{id:string,title:string,done:boolean}>('tasks-'+profile).filter(t=>t&&!transferred.includes(t.id))
+ const tasks=[...plannedTasks,...legacyTasks]
  const values=[files.filter(f=>f.kind==='note').length+hits.length,files.filter(f=>f.kind==='audio').length,files.filter(f=>f.kind==='image').length,count,lessons.length]
  function renderFiles(limit:number){
    const rows=[...list.map(f=><button className="fileLine" key={f.id} onClick={()=>popup(f.name,f)}>
@@ -99,7 +105,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
  const icons=(name:string,label:string,fn:()=>void,active=false)=><button type="button" className="sq" title={label} aria-label={label} onClick={fn}><Glyph name={name} solid={active}/></button>
  const todayText=today?timeLabel(today):'Сегодня'
  return <div className={'station'+(motion?' moving':'')}>
-  <div className="mast"><button className="brandLink" onClick={()=>select(0)}><svg viewBox="-24 -24 48 48" width="30" height="30">{[0,30,60,90,120,150].map(n=><rect key={n} x="-3" y="-22" width="6" height="44" transform={'rotate('+n+')'} fill="#154ef1"/>)}</svg>ASTRID</button>
+  <div className="mast"><button className="brandLink" onClick={()=>select(0)}><img src={new URL('./mark.svg',import.meta.url).href} alt="" width="30" height="30"/>ASTRID</button>
    <small className="edition">{profile==='review'?'Проверка':'Демо'}</small>
    <div className="stationTabs">{tabs.map((t,i)=><button key={i} aria-pressed={i===page||(page===5&&i===4)} onClick={()=>select(i)}>{t}{i===2&&<small>{count}</small>}</button>)}</div>
    <div className="mastTools">
@@ -179,7 +185,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
    {page===2&&<><div className="pageLead"><h1>Очередь на сегодня</h1></div>
     <div className="wsLinks">{['План дня','Активность','Подготовка'].map(n=><button key={n} onClick={()=>route(n)}>{n} ↗</button>)}</div>
     <button className="fileLine" onClick={study}><Glyph name="check"/><b>Повторение карточек</b><small>{count}</small><Glyph name="arrow"/></button>
-    {tasks.some(t=>!t.done)&&<button className="fileLine" onClick={()=>popup('Задачи')}><Glyph name="file"/><b>Задачи</b><small>{tasks.filter(t=>!t.done).length}</small><Glyph name="arrow"/></button>}
+    {tasks.some(t=>!t.done)&&<button className="fileLine" onClick={calendar}><Glyph name="file"/><b>Задачи</b><small>{tasks.filter(t=>!t.done).length}</small><Glyph name="arrow"/></button>}
     {lessons.map(([from,to,name,room],i)=><button className="fileLine" key={i} onClick={calendar}><time>{from}</time><b>{name}</b><small>{room}</small><Glyph name="arrow"/></button>)}</>}
   </div>
   <div className="stationFoot"><small>Локально · Москва</small><button onClick={()=>select(1)}><Glyph name="folder"/> Материалы</button></div>
@@ -192,7 +198,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump}:P
   <dialog ref={dialog} className="reader hubDialog" aria-label={section} onClose={()=>{editFile(undefined);title('')}}>
     <button className="close" aria-label="Закрыть" onClick={()=>dialog.current?.close()}>×</button><h2>{section}</h2>
     {edit?<MediaDesk key={edit.id} file={edit} close={()=>dialog.current?.close()} save={async f=>{update(await shelf(profile,f));write('')}}/>:
-     section==='Задачи'?<Tasks profile={profile} add/>:
+     section==='Задачи'?<><p>Задачи объединены с календарём.</p><button className="primary" onClick={()=>{dialog.current?.close();calendar()}}>Открыть задачи</button></>:
      section==='Фокус'?<Focus profile={profile}/>:
      section==='Самопроверка'?<Practice cards={()=>{dialog.current?.close();dictionary()}}/>:
      section==='Связи'?<Graph files={files} edit={f=>popup(f.name,f)}/>:

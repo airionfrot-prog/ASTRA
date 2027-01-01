@@ -17,14 +17,14 @@ def profile(folder):
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('PRAGMA journal_mode=DELETE')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if not 0 <= version <= 10:
+            if not 0 <= version <= 11:
                 raise RuntimeError('Неизвестная версия базы')
-            if 0 < version < 10:
+            if 0 < version < 11:
                 backup(db,folder)
-            for number in range(version+1,11):
+            for number in range(version+1,12):
                 migration = Path(__file__).parents[1] / 'migrations' / f'{number:03d}.sql'
                 db.executescript(migration.read_text(encoding='utf8'))
-            if version<10 or not getattr(profile,'checked',None)==folder:
+            if version<11 or not getattr(profile,'checked',None)==folder:
                 check(db)
                 profile.checked=folder
             ensure_text_index(db)

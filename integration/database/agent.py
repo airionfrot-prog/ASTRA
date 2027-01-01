@@ -56,7 +56,12 @@ def validate(db,scope,fields,old):
         fields={**fields,'kind':TASKS.index(fields['kind'])+2}
     row={**old,**fields}
     if not old:
-        row.update(id=str(uuid4()),date=fields.get('date',date.today().isoformat()))
+        default_date=date.today().isoformat()
+        if scope=='organizer':
+            from datetime import datetime
+            from core.domain.lesson import ZONE
+            default_date=datetime.now(ZONE).date().isoformat()
+        row.update(id=str(uuid4()),date=fields.get('date',default_date))
     if scope=='memory' and fields.get('course'):
         row.update(academic='material',collection=db.execute('SELECT short_title FROM astrid_courses WHERE id=?',(row['course'],)).fetchone()[0])
     if scope=='workspace':
@@ -152,16 +157,17 @@ def academic(db,req):
 
 
 def day_plan(db,req):
-    from datetime import timedelta
+    from datetime import datetime, timedelta
+    from core.application.calendar_api import calendar_range
+    from core.application.calendar_time import tz, day, DEFAULT_ZONE
+    zone=tz(req.get('timezone',DEFAULT_ZONE))
     raw=req.get('date','today')
-    d=(date.today()+timedelta(days=int(raw=='tomorrow')) if raw in ('today','tomorrow')
-       else date.fromisoformat(raw)).isoformat()
-    tasks=[dict(id=k,title=t,time=clock,minutes=n,status=s) for k,t,clock,n,s in db.execute(
-        'SELECT object_id,title,clock,minutes,status FROM astrid_agenda WHERE event_day=? ORDER BY clock,object_id LIMIT 100',(d,))]
-    events=[dict(id=k,subject=t,room=r,start=a,end=b) for k,t,r,a,b in db.execute(
-        """SELECT id,subject,room,start_local,end_local FROM occurrences
-           WHERE deleted_at IS NULL AND substr(start_local,1,10)<=? AND
-           (substr(start_local,1,10)=? OR end_local>?) ORDER BY starts_at LIMIT 100""",(d,d,d+'T00:00:00'))]
+    selected=(datetime.now(zone).date()+timedelta(days=int(raw=='tomorrow')) if raw in ('today','tomorrow') else day(raw))
+    d=selected.isoformat()
+    value=calendar_range(db,d,(selected+timedelta(days=1)).isoformat(),zone.key)
+    tasks=[dict(id=t['id'],title=t['title'],time=t['time'],minutes=t['minutes'],status=t['status'],revision=t['revision']) for t in value['tasks'][:100]]
+    events=[dict(id=e['id'],subject=e['title'],room=e['location'],start=e['start'],end=e['end'],
+                 allDay=e['allDay'],revision=e['revision'],timezone=e['timezone'],editable=e['editable']) for e in value['events'][:100]]
     return dict(date=d,tasks=tasks,events=events,organizer_synced=bool(snapshot(db,'organizer')['rev']),
                 scope='Локальный профиль ASTRID, без университетского портала')
 
@@ -286,6 +292,11 @@ def agent(db,req):
     scope=req.get('space','all')
     if op in ('grade_add','study_progress'):
         return academic(db,req)
+    if isinstance(op,str) and op.startswith('calendar_'):
+        from core.application.calendar_api import handle as calendar_handle, ACTIONS
+        action=op.removeprefix('calendar_')
+        require(action in ACTIONS,'action')
+        return calendar_handle(db,None,{**req,'action':action})
     if op=='agenda':
         return day_plan(db,req)
     if op in ('memory_save','document_create'):

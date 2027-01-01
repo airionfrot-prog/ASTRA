@@ -44,7 +44,7 @@ export function Schedule({disabled,date,done,mode,entry}:{mode:Command,entry?:En
  const creating=mode==='create'
  const exporting=mode==='export'
  const importing=mode==='import'
- const label=creating?'+ Событие':mode==='move'?'Перенести':mode==='skip'?'Исключить дату':headings[mode]
+ const label=creating?'+ Учебная серия':mode==='move'?'Перенести':mode==='skip'?'Исключить дату':headings[mode]
  async function open(){
    setPlan(undefined);setError('');setMessage('');setPayload('')
    setStartDate(entry?.start.slice(0,10)||date)

@@ -3,10 +3,12 @@ import hashlib
 import json
 from datetime import datetime, UTC
 from uuid import uuid4
+from pathlib import Path
 
 from core.application.imports import Problem
 from core.application.ical import clean, decode, encode, expand, LIMIT
 from core.domain.lesson import ZONE
+from core.application.calendar_time import DEFAULT_ZONE, tz, time_fields
 
 
 def dump(value):
@@ -39,12 +41,12 @@ def inputs(db,form):
         return 'manual',[spec]
     if mode not in ('move','skip'):
         raise Problem('Неизвестная операция.')
-    row = db.execute("""SELECT s.definition,o.recurrence_key,o.revision,o.subject
+    row = db.execute("""SELECT s.definition,o.recurrence_key,o.revision,o.subject,o.description
         FROM occurrences o JOIN schedules s ON s.space_id=o.space_id AND s.uid=o.schedule_uid
         WHERE o.space_id='demo' AND o.id=? AND o.deleted_at IS NULL AND s.origin='manual'""",(form['id'],)).fetchone()
     if not row or str(row[2])!=form['revision']:
         raise Problem('Обновите расписание и выберите занятие заново.')
-    raw,key,_,name = row
+    raw,key,_,name,description = row
     spec = json.loads(raw)
     spec['seq']+=1
     if mode=='skip':
@@ -55,14 +57,25 @@ def inputs(db,form):
     else:
         slot = local_slot(form,len(spec['start'])==10)
         if spec['rule']:
-            spec['moves'][key] = dict(**slot,name=name)
+            spec['moves'][key] = dict(**slot,name=name,description=description)
         else:
             spec.update(slot)
+            spec.pop('startFold',None);spec.pop('endFold',None)
     return 'manual',[spec]
 
 
 def utc(s):
+    # Kept for older callers, in the default zone.
     return datetime.fromisoformat(s).replace(tzinfo=ZONE).astimezone(UTC).isoformat()
+
+
+def occurrence_values(spec,slot):
+    timezone=spec.get('tz',DEFAULT_ZONE)
+    all_day=int(len(slot['start'])==10)
+    start,end,a,b=time_fields(slot['start'],slot['end'],tz(timezone),bool(all_day),
+                              slot.get('startFold'),slot.get('endFold'))
+    return (slot['name'],slot['room'],start,end,spec['group'],spec['subgroup'],spec['anchor'],all_day,
+            slot.get('description',spec.get('description','')),timezone,a,b)
 
 
 def store(db,origin,spec,slots,old):
@@ -80,20 +93,19 @@ def store(db,origin,spec,slots,old):
                 WHERE space_id='demo' AND id=?""",(now,now,prior[0]))
     for key,slot in slots.items():
         before = old.get(key)
-        start,end = slot['start'],slot['end']
-        values = (slot['name'],slot['room'],start,end,spec['group'],spec['subgroup'],spec['anchor'],int(len(start)==10))
+        values = occurrence_values(spec,slot)
         if before and before[1:-1]==values and not before[-1]:
             continue
         if before:
             db.execute("""UPDATE occurrences SET subject=?,room=?,start_local=?,end_local=?,cohort=?,subgroup=?,
-                anchor=?,all_day=?,starts_at=?,ends_at=?,updated_at=?,revision=revision+1,deleted_at=NULL
-                WHERE space_id='demo' AND id=?""",(*values,utc(start),utc(end),now,before[0]))
+                anchor=?,all_day=?,description=?,tz=?,starts_at=?,ends_at=?,updated_at=?,revision=revision+1,deleted_at=NULL
+                WHERE space_id='demo' AND id=?""",(*values,now,before[0]))
         else:
             ident = str(uuid4())
             db.execute("""INSERT INTO occurrences(space_id,id,origin,external_key,recurrence_key,schedule_uid,
-                subject,room,start_local,end_local,cohort,subgroup,anchor,all_day,starts_at,ends_at,tz,
-                created_at,updated_at,created_by) VALUES('demo',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'demo')""",
-                (ident,origin,ident,key,uid,*values,utc(start),utc(end),ZONE.key,now,now))
+                subject,room,start_local,end_local,cohort,subgroup,anchor,all_day,description,tz,starts_at,ends_at,
+                created_at,updated_at,created_by) VALUES('demo',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'demo')""",
+                (ident,origin,ident,key,uid,*values,now,now))
 
 
 def display(start):
@@ -117,7 +129,9 @@ def plan(db,form,commit=None):
     unchanged = 0
     for spec in specs:
         uid = spec['uid']
-        existing = db.execute("SELECT origin,definition,sequence FROM schedules WHERE space_id='demo' AND uid=?",(uid,)).fetchone()
+        existing = db.execute("SELECT origin,definition,sequence,deleted_at FROM schedules WHERE space_id='demo' AND uid=?",(uid,)).fetchone()
+        if existing and existing[3]:
+            raise Problem('Серия была удалена. Используйте новый UID для нового события.')
         if existing and json.loads(existing[1])==spec:
             busy.extend(item for item in active if item[0]==uid)
             unchanged+=1
@@ -135,7 +149,7 @@ def plan(db,form,commit=None):
         if total>LIMIT or len(specs)>LIMIT:
             raise Problem('За одну операцию допускается до 500 занятий.')
         prior = db.execute("""SELECT recurrence_key,id,subject,room,start_local,end_local,cohort,subgroup,anchor,
-            all_day,deleted_at FROM occurrences WHERE space_id='demo' AND schedule_uid=?""",(uid,)).fetchall()
+            all_day,description,tz,starts_at,ends_at,deleted_at FROM occurrences WHERE space_id='demo' AND schedule_uid=?""",(uid,)).fetchall()
         old = {r[0]:r[1:] for r in prior}
         if not spec['rule'] and slots and len(old)==1:
             slots = {next(iter(old)):next(iter(slots.values()))}
@@ -145,13 +159,14 @@ def plan(db,form,commit=None):
                 dates.append(item[3][:10])
         for key,slot in slots.items():
             first,last = slot['start'],slot['end']
+            values=occurrence_values(spec,slot)
             prior_slot = old.get(key)
             if len(first)>10:
-                a,b = utc(first),utc(last)
+                a,b = values[-2:]
                 if any(a<y and b>x for _,_,x,y in busy):
                     warnings.append('Пересечение · '+display(first)+' · '+slot['name'])
                 busy.append((uid,slot['name'],a,b))
-            if prior_slot and not prior_slot[-1] and prior_slot[1:8]==(slot['name'],slot['room'],first,last,spec['group'],spec['subgroup'],spec['anchor']):
+            if prior_slot and not prior_slot[-1] and prior_slot[1:-1]==values:
                 continue
             prefix = display(prior_slot[3])+' → ' if prior_slot else 'Добавить · '
             lines.append(prefix+display(first)+' — '+(last[11:16] if len(last)>10 else display(last)+' (не включая)')+
@@ -170,22 +185,26 @@ def plan(db,form,commit=None):
 
 def sources(db):
     origins = db.execute("""SELECT origin FROM occurrences WHERE space_id='demo' AND deleted_at IS NULL
-        UNION SELECT origin FROM schedules WHERE space_id='demo' ORDER BY origin""")
+        UNION SELECT origin FROM schedules WHERE space_id='demo' AND deleted_at IS NULL ORDER BY origin""")
     return [dict(key=k,label={'manual':'Личный календарь','fixture':'Учебные снимки'}.get(k,k)) for k, in origins]
 
 
 def export(db,folder,source):
     specs = [json.loads(row[0]) for row in db.execute(
-        "SELECT definition FROM schedules WHERE space_id='demo' AND origin=? ORDER BY uid",(source,))]
-    rows = db.execute("""SELECT id,revision,subject,cohort,room,start_local,end_local FROM occurrences
+        "SELECT definition FROM schedules WHERE space_id='demo' AND origin=? AND deleted_at IS NULL ORDER BY uid",(source,))]
+    rows = db.execute("""SELECT id,revision,subject,cohort,room,start_local,end_local,tz,description,starts_at,ends_at,all_day FROM occurrences
         WHERE space_id='demo' AND origin=? AND schedule_uid IS NULL AND deleted_at IS NULL""",(source,))
-    for ident,revision,name,group,room,start,end in rows:
-        specs.append(dict(uid=ident+'@astrid.local',seq=revision-1,name=name,group=group,room=room,start=start,
-                          end=end,subgroup='',anchor='',rule={},moves={},**{'except':[]}))
+    for ident,revision,name,group,room,start,end,timezone,description,a,b,all_day in rows:
+        spec=dict(uid=ident+'@astrid.local',seq=revision-1,name=name,group=group,room=room,start=start,
+                  end=end,tz=timezone,description=description,subgroup='',anchor='',rule={},moves={},**{'except':[]})
+        if not all_day:
+            z=tz(timezone)
+            spec.update(startFold=datetime.fromisoformat(a).astimezone(z).fold,endFold=datetime.fromisoformat(b).astimezone(z).fold)
+        specs.append(spec)
     if not specs:
         raise Problem('Календарь пуст.')
     data = encode(specs)
-    output = folder / 'exports'
+    output = Path(folder) / 'exports'
     output.mkdir(exist_ok=True)
     path = output / f'calendar-{uuid4()}.ics'
     with path.open('xb') as stream:
