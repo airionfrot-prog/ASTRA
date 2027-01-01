@@ -13,7 +13,7 @@ export const MOSCOW='Europe/Moscow'
 export async function calendarRpc<T>(action:string, fields:Record<string,unknown>={}):Promise<T>{
   const r=await invoke<T&{error?:string;detail?:string}>('calendar',{request:{op:'calendar',action,...fields}})
   if(!r||typeof r!=='object')throw new Error('Ядро не вернуло данные календаря')
-  if(r.error)throw new Error(r.detail? r.error+' · '+r.detail:r.error)
+  if(r.error){const messages:Record<string,string>={conflict:'Запись изменена в другом окне. Обновите календарь и повторите.',protected:'Запись управляется источником расписания.',not_found:'Запись уже удалена.',storage:'Локальная база временно недоступна.',unavailable:'Локальное ядро недоступно. Проверьте запуск ASTRID.',busy:'Ядро занято. Дождитесь завершения текущего действия.',mutation_status_unknown:'Результат сохранения не подтверждён. Обновите календарь и проверьте запись перед повтором.',request_conflict:'Эта операция уже использована. Обновите календарь и проверьте запись.'};throw new Error(messages[r.error]||r.detail||'Не удалось выполнить действие календаря.') }
   return r
 }
 export const civilDate=(d:Date)=>d.toISOString().slice(0,10)
@@ -36,8 +36,7 @@ export function rangeFor(date:string,mode:CalendarMode){
 }
 export function shiftPeriod(date:string,mode:CalendarMode,delta:number){
   if(mode!=='month')return addDays(date,mode==='week'?delta*7:delta)
-  const d=civil(date.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+delta)
-  return civilDate(d)
+  const d=civil(date.slice(0,7)+'-01'),n=civil(date).getUTCDate();d.setUTCMonth(d.getUTCMonth()+delta);const last=new Date(d);last.setUTCMonth(last.getUTCMonth()+1,0);d.setUTCDate(Math.min(n,last.getUTCDate()));return civilDate(d)
 }
 export function touchesDay(e:CalendarEvent,day:string){
   const next=addDays(day,1)
@@ -54,3 +53,15 @@ export const eventMoment=(s:string)=>s.slice(0,16)
 export function safeLocalJson<T>(key:string,fallback:T):T{try{const raw=localStorage.getItem(key);return raw===null?fallback: JSON.parse(raw) as T}catch{return fallback}}
 
 export function localArray<T>(key:string):T[]{const value=safeLocalJson<unknown>(key,[]);return Array.isArray(value)?value as T[]:[]}
+
+/** Candidate offsets for a real local wall time. DST gaps have none; folds have two. */
+export function wallOffsets(wall:string,zone:string):string[]{
+ if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(wall)||!validZone(zone))return []
+ const target=Date.parse(wall+'Z');if(!Number.isFinite(target))return []
+ const format=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+ const render=(t:number)=>{const a=Object.fromEntries(format.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return a.year+'-'+a.month+'-'+a.day+'T'+a.hour+':'+a.minute}
+ const offsets=new Set<number>()
+ for(let delta=-36;delta<=36;delta+=3){const sample=target+delta*3600000,local=Date.parse(render(sample)+'Z');if(Number.isFinite(local))offsets.add(Math.round((local-sample)/60000))}
+ const pad=(v:number)=>String(v).padStart(2,'0')
+ return [...offsets].filter(o=>render(target-o*60000)===wall).sort((a,b)=>b-a).map(o=>(o<0?'-':'+')+pad(Math.floor(Math.abs(o)/60))+':'+pad(Math.abs(o)%60))
+}

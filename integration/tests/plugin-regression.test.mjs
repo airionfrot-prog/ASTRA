@@ -47,6 +47,13 @@ test('actual installed host: loopback guard, bridge subprocess, seven calendar t
   'for line in sys.stdin:',
   '  command=json.loads(line)',
   '  if command.get("action")=="office_read" and command.get("id")=="slow": time.sleep(5)',
+  '  if command.get("action")=="office_read" and command.get("id")=="queue-blocker": time.sleep(.65)',
+  '  if command.get("action")=="calendar_event_create" and command.get("fields",{}).get("title")=="slow-write":',
+  '    from pathlib import Path',
+  '    Path("mutation-started").write_text("started")',
+  '    time.sleep(.45)',
+  '    Path("mutation-committed").write_text("committed")',
+
   '  value={"op":command.get("op"),"action":command.get("action"),"echo":command.get("fields")}',
   '  print(json.dumps({"ok":True,"value":value}),flush=True)',
  ].join('\n'))
@@ -54,7 +61,15 @@ test('actual installed host: loopback guard, bridge subprocess, seven calendar t
  process.env.ASTRID_DATA_DIR=profile
  process.env.ASTRID_PYTHON=process.env.ASTRID_TEST_PYTHON||'python3'
  const lookedUp=[]
- const llm={listProviders:async()=>[{id:'test'},{id:'other'}],listModels:async(id)=>{lookedUp.push(id);return [{id:'m'}]},prepareCall:async(_options,signal)=>{assert.ok(signal instanceof AbortSignal);return {config:{},async *stream(){yield {type:'text-delta',index:0,text:JSON.stringify({sections:[{from:0,title:'Тема',notes:['Запись']}],facts:[]})}}}}}
+ let streamMode='normal',stallStarted
+ const llm={listProviders:async()=>[{id:'test'},{id:'other'}],listModels:async(id)=>{lookedUp.push(id);return [{id:'m'}]},prepareCall:async(_options,signal)=>{assert.ok(signal instanceof AbortSignal);return {config:{},async *stream(){
+  const raw=JSON.stringify({sections:[{from:0,title:'Тема',notes:['Запись']}],facts:[]})
+  if(streamMode==='stalled'){stallStarted?.();await new Promise(()=>{});return}
+  if(streamMode==='out-of-order'){
+   const mid=raw.indexOf('title');yield {type:'text-delta',index:1,text:raw.slice(mid)}
+   yield {type:'text-delta',index:0,text:raw.slice(0,mid)}
+  }else yield {type:'text-delta',index:0,text:raw}
+ }}}}
  const ctx={
   llm,get(k){return k==='llm'?llm:null},
   tools:{register(spec){collected.set(spec.name,spec)}},
@@ -100,6 +115,51 @@ test('actual installed host: loopback guard, bridge subprocess, seven calendar t
  await assert.rejects(slow.execute({id:'slow'},{callId:'2',signal:AbortSignal.timeout(80)}),/cancelled|aborted/i)
  const recovered=await collected.get('astrid_calendar_range').execute({start:'2027-01-01',end:'2027-01-02',timezone:'Europe/Moscow'},{callId:'3',signal:AbortSignal.timeout(2500)})
  assert.equal(JSON.parse(recovered.result).action,'calendar_range')
+ // Queue cancellation must not wait for an unrelated active request.
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ const blocker=slow.execute({id:'queue-blocker'},{callId:'4',signal:AbortSignal.timeout(2000)})
+ await wait(35)
+ const queuedStart=performance.now()
+ await assert.rejects(slow.execute({id:'never-dispatch'},{callId:'5',signal:AbortSignal.timeout(40)}),/cancelled|aborted/i)
+ const queuedMs=performance.now()-queuedStart
+ t.diagnostic('queued cancellation: '+Math.round(queuedMs)+' ms')
+ assert.ok(queuedMs<350,'queued cancellation waited for active bridge request')
+ await blocker
+ // Once a mutation has crossed the pipe boundary, finish the local transaction.
+ // The caller can stop waiting, but the result is not described as an undone write.
+ const write=collected.get('astrid_calendar_event_create'),controller=new AbortController()
+ const writing=write.execute({fields:{title:'slow-write'}},{callId:'6',signal:controller.signal})
+ for(let i=0;i<60;i++){try{await readFile(join(fixture,'mutation-started'));break}catch{await wait(15)}}
+ assert.equal(await readFile(join(fixture,'mutation-started'),'utf8'),'started')
+ const written=assert.rejects(writing,/mutation_status_unknown/)
+ controller.abort()
+ await written
+ const next=await collected.get('astrid_calendar_range').execute({start:'2027-01-01',end:'2027-01-02',timezone:'Europe/Moscow'},{callId:'7',signal:AbortSignal.timeout(2500)})
+ assert.equal(JSON.parse(next.result).action,'calendar_range')
+ assert.equal(await readFile(join(fixture,'mutation-committed'),'utf8'),'committed')
+ const payload={op:'voice_ai',action:'notes',optIn:true,body:'Учебный пример',provider:'test',model:'m'}
+ streamMode='out-of-order'
+ const reordered=await post(payload)
+ assert.equal((await reordered.json()).sections[0].title,'Тема')
+ // Simulate a provider that never resolves a streaming next() even after
+ // abort. Six sequential abandoned HTTP clients must not exhaust pending slots.
+ for(let i=0;i<6;i++){
+  streamMode='stalled'
+  let mark;const started=new Promise(resolve=>{mark=resolve});stallStarted=mark
+  const client=new AbortController()
+  const hanging=fetch(url+'/api/astrid-local/v1',{method:'POST',headers:{origin:url,'sec-fetch-site':'same-origin','x-astrid-local':'1','content-type':'application/json'},body:JSON.stringify(payload),signal:client.signal})
+  const stopped=assert.rejects(hanging,/abort/i)
+  await Promise.race([started,wait(1000).then(()=>{throw Error('provider was not entered')})])
+  client.abort();await stopped
+  await wait(35)
+ }
+ streamMode='normal';stallStarted=null
+ const recoveredNote=await post(payload)
+ assert.equal(recoveredNote.status,200);assert.equal((await recoveredNote.json()).sections[0].title,'Тема')
+ const invalidJson=await fetch(url+'/api/astrid-local/v1',{method:'POST',headers:{origin:url,'sec-fetch-site':'same-origin','x-astrid-local':'1','content-type':'application/json'},body:'{bad'})
+ assert.equal(invalidJson.status,400);assert.equal((await invalidJson.json()).error,'invalid')
+
+
 })
 
 

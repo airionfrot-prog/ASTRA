@@ -75,10 +75,13 @@ def main():
                 page.expose_binding('__astridInvoke',lambda source,cmd,args:request(args['request']) if cmd=='calendar' else {'error':'Unsupported test command'})
                 page.add_init_script("""Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{invoke:(cmd,args)=>window.__astridInvoke(cmd,args)},configurable:true});""")
                 page.goto('http://127.0.0.1:'+str(server.server_port),wait_until='networkidle')
+                page.get_by_role('heading',name='Чем займёмся?').wait_for()
+                assert page.locator('.frid-mascot').evaluate('(img)=>img.complete && img.naturalWidth>0')
                 page.get_by_role('button',name='Открыть · Планер').wait_for()
                 page.screenshot(path=str(OUT/'desktop-home.png'),full_page=False)
                 page.get_by_role('button',name='Открыть · Планер').click()
                 page.locator('.calCell').first.wait_for()
+                assert page.locator('.frid-rail button[aria-current=page]').get_attribute('aria-label')=='Календарь'
                 page.locator('.calInspector').get_by_text('Демо: лекция по биологии').wait_for()
                 page.screenshot(path=str(OUT/'desktop-calendar-month.png'),full_page=False)
                 print('Home and month rendered from real SQLite',flush=True)
@@ -120,13 +123,21 @@ def main():
                 cal.locator('.calWeekDay').nth(6).wait_for()
                 page.screenshot(path=str(OUT/'desktop-calendar-week.png'),full_page=False)
                 # Correct timezone reprojection; actual backend data, not JS guessed conversion.
+                cal.locator('.calOptions summary').click()
                 cal.get_by_label('Часовой пояс календаря').fill('UTC')
                 cal.get_by_role('button',name='Применить',exact=True).click()
                 cal.get_by_role('button',name='День',exact=True).click()
                 cal.get_by_role('button',name='06:00–07:30 Демо: лекция по биологии Аудитория 3-06').wait_for()
                 # Persisted task and zone after browser reload.
                 page.reload(wait_until='networkidle');page.get_by_role('button',name='Открыть · Планер').click()
-                cal=page.locator('.astridCalendar');cal.locator('.calInspector').get_by_text('GUI проверка: готово',exact=True).wait_for()
+                cal=page.locator('.astridCalendar')
+                # The FRID calendar restores the selected view and does not
+                # duplicate Day records in the inspector. Verify persistence there
+                # first, then switch to Month for the inspector edit scenario.
+                cal.locator('.calDay').get_by_text('GUI проверка: готово',exact=True).wait_for()
+                assert cal.get_by_role('button',name='День',exact=True).get_attribute('aria-pressed')=='true'
+                cal.get_by_role('button',name='Месяц',exact=True).click()
+                cal.locator('.calInspector').get_by_text('GUI проверка: готово',exact=True).wait_for()
                 assert cal.get_by_label('Часовой пояс календаря').input_value()=='UTC'
                 cal.locator('.calInspector').get_by_text('GUI проверка: готово',exact=True).click()
                 dialog.get_by_role('button',name='Удалить',exact=True).click();dialog.wait_for(state='detached')

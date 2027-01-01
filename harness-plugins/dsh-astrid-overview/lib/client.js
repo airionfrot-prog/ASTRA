@@ -3,13 +3,13 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
  const icons=['M2 19V5h7l3 3h10v5M16 20a4 4 0 1 1 0-8 4 4 0 1 1 0 8m3-1 4 4','M2 12h20M12 2a10 10 0 1 0 .01 0M12 2q-9 10 0 20 9-10 0-20','M5 3h11l3 3v15H5zM8 10h8M8 14h6','M12 5Q5 0 5 8Q0 12 5 16Q6 23 12 19Q18 23 19 16Q24 12 19 8Q19 0 12 5V19']
  const modes=[["Учёба",[["Разобрать лекцию","Разбери приложенную лекцию. Дай краткий конспект, термины и 5 вопросов для самопроверки. Для каждого раздела укажи файл и страницу, если она доступна. Не выдумывай источники. Материал: "],["Подготовить билет","Составь ответ на экзаменационный билет по моим материалам. Сначала дай план, затем полный ответ, минутную версию и вопросы преподавателя. Отметь пробелы в источниках. Билет: "],["Сделать карточки","Составь 12 карточек для повторения по моим источникам. На каждой — один вопрос, короткий ответ и ссылка на фрагмент. Проверь дубли. Тема: "],["Собрать словарь","Сделай таблицу терминов на русском, латыни и английском. Для латинских существительных добавь род и родительный падеж, где это уместно. Пометь спорные варианты. Тема: "]]],["Проекты",[["Найти материалы","Найди в рабочей папке материалы по теме. Сгруппируй по содержанию и датам, отметь возможные дубли, ничего не удаляй. Тема: "],["Сверить источники","Сопоставь мои материалы с первичными источниками в браузере. Для каждого расхождения приведи ссылку, дату и краткое объяснение. Вопрос: "],["Подготовить документ","Собери черновик документа с заголовками, выводами и источниками. Сохрани отдельной копией, не изменяя исходники. Задание: "],["Нарисовать схему","Сделай статическую учебную схему с русскими подписями. Сохрани редактируемый проект и SVG без внешних ссылок. Проверь пересечения. Тема: "]]],["План",[["Разобрать заметки","Собери из выбранных заметок задачи, сроки и нерешённые вопросы. Не добавляй выдуманные даты. Покажи план перед записью. Заметки: "],["План повторения","Составь план повторения до экзамена с учётом времени на занятия, самопроверки и отдыха. Пока не добавляй события в календарь. Предмет и дата: "],["Проверить работу","Сверь мою работу с требованиями. Составь таблицу ошибок, предложи правки и покажи разницу до изменения исходника. Файл: "],["Итоги дня","Подведи итоги по указанным материалам за день. Отдели выполненное от незавершённого, выдели три приоритета на завтра. Источники: "]]]]
  const widgetUpdates=new Map()
- function createWidgets(home){
+ function createWidgets(home,ctx){
   const settingsKey='astrid.companion.widgets.v1'
   const definitions=[
    ['today','Сегодня','◷',null],
    ['workspace','Workspace','▱',/^Workspace$/],
    ['tasks','Задачи дня','☷',/^Органайзер$/],
-   ['notes','Заметки','▤',/^Органайзер$/],['memory','Memory OS','◎',/^Memory OS$/],
+   ['notes','Заметки','▤',/^Memory OS$/],['memory','Memory OS','◎',/^Memory OS$/],
    ['study','Учёба','◇',/^(Учёба|StudyHub)$/],
    ['automation','Автоматизация','↗',/^Задачи автоматизации$/],
   ]
@@ -29,14 +29,14 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
   }catch{}
   const dashboard=doc.createElement('div')
   dashboard.className='as-dashboard'
-  dashboard.innerHTML='<header class="as-dash-header"><div><span>ОБЗОР</span><h2>Твой интеллектуальный центр</h2></div><details class="as-widget-settings"><summary>Виджеты</summary><div class="as-widget-editor" aria-label="Настройка виджетов"></div></details></header><div class="as-widget-grid"></div>'
+  dashboard.innerHTML='<header class="as-dash-header"><div><h2>Обзор</h2></div><details class="as-widget-settings"><summary>Виджеты</summary><div class="as-widget-editor" aria-label="Настройка виджетов"></div></details></header><div class="as-widget-grid"></div>'
   const grid=dashboard.querySelector('.as-widget-grid')
   const editor=dashboard.querySelector('.as-widget-editor')
   const timeFormatter=new Intl.DateTimeFormat('ru',{hour:'2-digit',minute:'2-digit'})
   const dateFormatter=new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long'})
   function save(){try{localStorage.setItem(settingsKey,JSON.stringify(preferences))}catch{}}
   function findPanel(pattern){
-   return [...doc.querySelectorAll('.an-nav button,.wtg9ga_panelEntry')].find(el=>pattern.test(el.querySelector('.wtg9ga_panelTitle')?.textContent?.trim()||el.getAttribute('aria-label')||''))
+   if(!pattern)return null;const aliases={'astrid-workspace':'Workspace','astrid-organizer':'Органайзер','astrid-memory':'Memory OS','astrid-study':'Учёба',schedules:'Задачи автоматизации'};return ctx.slots.entriesOfSlot('main').map(v=>v.options.key).find(key=>aliases[key]&&pattern.test(aliases[key]))||null
   }
   const search=doc.createElement('form')
   search.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center'
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
   function update(){
    const date=new Date()
    const values={today:[timeFormatter.format(date),dateFormatter.format(date)],workspace:[doc.documentElement.dataset.astridWorkspace||'ASTRID','Рабочая область']}
-   try{const rows=k=>JSON.parse(localStorage.getItem('astrid.v1.'+k)||'[]').filter(x=>!x.pending&&!x.rejected&&!x.sample),day=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-'),m=rows('memory'),a=rows('organizer'),jobs=a.filter(v=>(v.kind||2)===2&&v.date===day);Object.assign(values,{tasks:[jobs.filter(v=>v.done).length+' / '+jobs.length,'Завершено сегодня'],notes:[String(a.filter(v=>v.kind===3).length),'Заметок в Органайзере'],study:[String(m.filter(v=>v.academic==='material').length+rows('study').length),'Учебных материалов'],memory:[String(m.length),'Сохранено в памяти'],workspace:[String(rows('workspace').length),'Файлов в мастерской']})}catch{}
+   try{const rows=k=>JSON.parse(localStorage.getItem('astrid.v1.'+k)||'[]').filter(x=>!x.pending&&!x.rejected&&!x.sample),day=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-'),m=rows('memory'),a=rows('organizer'),jobs=a.filter(v=>(v.kind||2)===2&&v.date===day);Object.assign(values,{tasks:[jobs.filter(v=>v.done).length+' / '+jobs.length,'Завершено сегодня'],notes:[String(m.filter(v=>!v.academic&&v.type==='Заметка').length),'Заметок в памяти'],study:[String(m.filter(v=>v.academic==='material').length+rows('study').length),'Учебных материалов'],memory:[String(m.length),'Сохранено в памяти'],workspace:[String(rows('workspace').length),'Файлов в мастерской']})}catch{}
    for(const [id,title,,pattern] of definitions){
     const value=values[id]
     const card=grid.querySelector('[data-widget="'+id+'"]')
@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
     if(!item.visible)return
     const card=doc.createElement(pattern?'button':'article')
     card.dataset.widget=id;card.className='as-widget'
-    if(pattern){card.type='button';card.onclick=()=>{const panel=findPanel(pattern);(panel?.querySelector('button')||panel)?.click()}}
+    if(pattern){card.type='button';card.onclick=()=>{const panel=findPanel(pattern);if(panel){if(id==='tasks'){window.astridCalendarOpen={mode:'day'};ctx.layout.selectPanel(panel);window.dispatchEvent(new Event('astrid:openCalendar'))}else ctx.layout.selectPanel(panel)}}}
     card.innerHTML='<span class="as-widget-title"></span><span class="as-widget-icon" aria-hidden="true"></span><strong></strong><small></small>'
     card.firstChild.textContent=title
     card.children[1].textContent=icon
@@ -142,11 +142,11 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
   return dashboard
  }
 
- function createHome(stack){
+ function createHome(stack,ctx){
   if(stack.querySelector('.as-home'))return
   const home=doc.createElement('section')
   home.className='as-home'
-  home.innerHTML='<div class="as-meta">ASTRID / 01<span>AGENT / MAIN</span></div><div class="as-bot" aria-hidden="true">'+bot+'</div><h1>Чем займёмся?</h1><small>PERSONAL INTELLIGENCE SYSTEM</small><div class="as-grid"></div>'
+  home.innerHTML='<h2>Быстрые действия</h2><p class="frid-overview-status" role="status" hidden></p><div class="as-grid"></div>'
   const grid=home.lastChild,bar=doc.createElement('div')
   bar.className='as-modes';bar.setAttribute('role','group');bar.setAttribute('aria-label','Сценарии')
   home.insertBefore(bar,grid)
@@ -155,49 +155,48 @@ window.__ModuleLoader__.load({id:'dsh-astrid-overview',factory(require){
    Array.from(bar.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)))
    modes[index][1].forEach(([label,prompt],i)=>{
    const b=doc.createElement('button');b.type='button'
-   b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[i]+'"/></svg>'
-   b.append(label);b.title=prompt;b.onclick=()=>quick(home,prompt);grid.append(b)
+   b.textContent=''
+   b.append(label);b.title=prompt;b.onclick=()=>quick(home,prompt,ctx);grid.append(b)
   })
   }
   modes.forEach(([name],i)=>{const b=doc.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>showMode(i);bar.append(b)})
   showMode(0)
-  stack.prepend(createWidgets(home),home)
+  stack.prepend(createWidgets(home,ctx),home)
  }
- function quick(home,text){
-  const button=doc.querySelector('.wtg9ga_newSession')
-  if(!button)return
-  button.click()
-  let attempts=0
-  const wait=setInterval(()=>{
-   const editor=[...doc.querySelectorAll('.WOwLGG_root [contenteditable=true], [data-composer-card] [contenteditable=true], .ProseMirror[contenteditable=true]')].find(e=>e.getClientRects().length)
-   if(++attempts>60){clearInterval(wait);return}
-   if(!editor||attempts<5)return
-   clearInterval(wait)
-   editor.focus()
-   const selection=window.getSelection()
-   selection.selectAllChildren(editor)
-   selection.collapseToEnd()
-   const data=new DataTransfer()
-   data.setData('text/plain',(editor.innerText.trim()?' ':'')+text)
-   if(!doc.execCommand('insertText',false,data.getData('text/plain')))editor.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))
-  },100)
+ async function quick(home,text,ctx){
+  const status=home.querySelector('.frid-overview-status');const workspace=ctx.get('uiWorkspace')
+  if(!workspace?.startSession){status.hidden=false;status.textContent='Создание чата пока недоступно.';return}
+  try{await workspace.startSession(undefined,{prompt:text,whenDraftExists:'append'})}
+  catch{status.hidden=false;status.textContent='Не удалось открыть новый чат. Черновик не отправлен.'}
  }
- function Page(){
+ function Page({ctx}){
   const ref=React.useRef(null)
   React.useEffect(()=>{
    const stack=ref.current
-   createHome(stack)
+   createHome(stack,ctx)
    const home=stack.querySelector('.as-home')
    const reload=()=>{home.astridReport?.();widgetUpdates.get(home)?.()}
    window.addEventListener('astrid:data',reload)
    window.addEventListener('astrid:database',reload);const timer=setInterval(reload,15000)
    return ()=>{clearInterval(timer);window.removeEventListener('astrid:database',reload);window.removeEventListener('astrid:data',reload);widgetUpdates.delete(home);stack.replaceChildren()}
   },[])
-  return React.createElement('section',{className:'astrid-overview','data-astrid-page':id},React.createElement('div',{ref,className:'astrid-overview-content'}))
+  return React.createElement('section',{className:'astrid-overview','data-astrid-page':id},React.createElement('style',null,`
+.astrid-overview{background:#121212;color:#eee;height:100%;overflow:auto;font:14px/1.5 system-ui,sans-serif}
+.astrid-overview-content{max-width:1180px!important;margin:auto;padding:28px 30px;display:grid;gap:26px}
+.astrid-overview :is(.as-home,.as-dashboard){background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important;min-height:0!important;margin:0!important;text-align:left!important;width:100%!important;max-width:none!important}
+.astrid-overview :is(h1,h2){font:650 25px/1.2 system-ui;margin:0 0 14px;letter-spacing:-.025em}
+.astrid-overview .as-dash-header{margin-bottom:18px}.astrid-overview .as-widget-grid{gap:10px!important;display:grid!important;grid-template-columns:repeat(auto-fit,minmax(175px,1fr))!important}
+.astrid-overview .as-widget{border:1px solid #393939!important;background:#181818!important;border-radius:12px!important;padding:16px!important;min-height:100px!important;display:flex!important;flex-direction:column!important;gap:6px;align-items:flex-start!important}
+.astrid-overview .as-widget-icon{display:none!important}.astrid-overview .as-widget-title{font-size:13px!important;color:#aaa!important}.astrid-overview .as-widget strong{font:650 20px/1.3 system-ui!important;color:#eee}.astrid-overview .as-widget small{color:#aaa!important;font-size:12px!important}
+.astrid-overview button:disabled{opacity:.42;cursor:not-allowed}.astrid-overview .as-grid{width:100%!important;display:grid!important;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))!important;gap:8px!important;margin:8px 0!important}
+.astrid-overview .as-grid button{min-height:43px!important;background:#1a1a1a!important;color:#eee!important;border:1px solid #393939!important;border-radius:10px!important;font:14px/1.4 system-ui!important;padding:12px!important;text-align:left!important;display:block!important}
+.astrid-overview .as-modes{justify-content:flex-start!important;gap:6px!important;margin:0!important}.astrid-overview .as-modes button{border-radius:8px!important;background:#202020!important;color:#ddd!important}.astrid-overview .as-modes button[aria-pressed=true]{background:#eee!important;color:#151515!important}
+.astrid-overview .frid-overview-status{margin:4px 0;color:#ddd}.astrid-overview button:focus-visible{outline:2px solid #eee;outline-offset:2px}
+@media(max-width:700px){.astrid-overview-content{padding:18px 14px}}`),React.createElement('div',{ref,className:'astrid-overview-content'}))
  }
  function apply(ctx){
   ctx.effect(()=>ctx.slots.inject('main',()=>{
-   const dispose=ctx.slots.register({name:'main',key:'astrid-'+id},Page)
+   const dispose=ctx.slots.register({name:'main',key:'astrid-'+id},()=>React.createElement(Page,{ctx}))
    const open=()=>ctx.get('layout')?.selectPanel('astrid-'+id)
    const section={id,label:'Обзор',order:5,icon:'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',open}
 

@@ -10,7 +10,7 @@ export const sections=[
  ['Семестр','Дисциплины','16 предметов и требования'],
  ['Семестр','План дня','Нагрузка и свободные окна'],
  ['Семестр','Подготовка','Билеты, ошибки и ОСКЭ'],
- ['Семестр','Сравнение','Препараты и подписи'],
+ ['Семестр','Сравнение','Сравнение изображений и подписей'],
  ['Мастерская','Документы','Текст, слайды и печать'],
  ['Мастерская','Запись','Микрофон и расшифровка'],
  ['Мастерская','Доска','Рукописные пометки'],
@@ -63,15 +63,15 @@ export function Workspace(props:Props){
  const [filter,setFilter]=useState('Все')
  return <div className="workbench">
   <aside className="rail">
-   <button className="railBack" onClick={()=>open('Программы')}><Glyph name="back"/>Все программы</button>
+   <button className="railBack" onClick={()=>open('Программы')}>Все программы</button>
    {sections.filter(s=>s[0]===group).map(([g,name],i)=><React.Fragment key={name}>
     
     <button aria-current={section===name?'page':undefined} onClick={()=>open(name)}>{name}</button>
    </React.Fragment>)}
   </aside>
   <div className="canvas">
-   <div className="wsHead"><div><small>{group} / ASTRID</small><h1>{section}</h1></div>
-    <button className="wsQuiet" onClick={()=>open('Обзор')}>На обзор ↗</button></div>
+   <div className="wsHead"><div><h1>{section}</h1></div>
+    <button className="wsQuiet" onClick={()=>open('Обзор')}>На обзор</button></div>
    {notice&&<div className="wsNotice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
    {section==='Дисциплины'?<Subjects {...panel}/>:section==='План дня'?<Plan {...panel}/>:
    section==='Активность'?<>
@@ -148,9 +148,9 @@ function Settings({section,profile,motion,animate,open,files,upload}:PanelProps)
  const save=(k:string,v:string)=>put({...config,[k]:v})
  const checks=(options:string[])=>options.map(k=><label key={k} className="wsLine">{k}<input type="checkbox" checked={config[k]==='1'} onChange={e=>save(k,e.target.checked?'1':'0')}/></label>)
  if(section==='Настройки')return <div className="wsCols">
-  <div className="sheet"><h2>Рабочее место</h2><label className="wsLine">Движение сферы<input type="checkbox" checked={motion} onChange={e=>animate(e.target.checked)}/></label>
+  <div className="sheet"><h2>Рабочее место</h2><label className="wsLine">Анимация интерфейса<input type="checkbox" checked={motion} onChange={e=>animate(e.target.checked)}/></label>
    <p>Профиль · {profile==='review'?'Проверка':'Демо'} · Москва</p>
-   <button onClick={()=>open('Подключения')}>Устройства ↗</button><button onClick={()=>open('Разрешения')}>Доступ ↗</button></div>
+   <button onClick={()=>open('Подключения')}>Устройства</button><button onClick={()=>open('Разрешения')}>Доступ</button></div>
   <div className="sheet"><h2>Хранение</h2><p>Копия ядра содержит календарь, материалы занятий и карточки. Отдельные файлы клиента хранятся в этом профиле WebView.</p>
    <button className="primary" onClick={async()=>{try{const r=await invoke<{backup:string,error?:string}>('calendar',{request:{action:'backup',date:''}});notify(r.error||'Копия · '+r.backup)}catch{notify('Не удалось создать копию')}}}>Создать копию ядра</button>
    <button onClick={()=>download('astrid-notes.json',JSON.stringify(files.map(({blob,...f})=>f),null,2),'application/json')}>Экспорт заметок и меток без медиа</button>

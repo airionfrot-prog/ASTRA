@@ -2,8 +2,9 @@ import React, {useEffect, useRef, useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 
 async function rpc<T>(action:string, fields:Record<string,string>={}):Promise<T>{
-  const response=await invoke<T & {error?:string}>('calendar',{request:{action,...fields}})
-  if(response.error) throw Error(response.error)
+  const response=await invoke<T & {error?:string,detail?:string}>('calendar',{request:{action,...fields}})
+  if(!response) throw Error('Ядро не ответило')
+  if(response.error) throw Error(response.detail||response.error)
   return response
 }
 
@@ -55,6 +56,7 @@ export function StudyCenter({disabled,jump,onPlan,reviewRef,dictionaryRef}:Props
   const importFile=useRef<HTMLInputElement>(null)
   const [tab,setTab]=useState<'dictionary'|'review'|'plan'>('dictionary')
   const [busy,setBusy]=useState(false)
+  const inFlight=useRef(false)
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
   const [query,setQuery]=useState('')
@@ -93,11 +95,11 @@ export function StudyCenter({disabled,jump,onPlan,reviewRef,dictionaryRef}:Props
   }
 
   async function run(fn:()=>Promise<void>){
-    if(busy)return
-    setBusy(true);setError('')
+    if(inFlight.current)return
+    inFlight.current=true;setBusy(true);setError('')
     try{await fn()}
     catch(e){setError(errorText(e))}
-    finally{setBusy(false)}
+    finally{inFlight.current=false;setBusy(false)}
   }
 
   useEffect(()=>{
@@ -169,8 +171,8 @@ export function StudyCenter({disabled,jump,onPlan,reviewRef,dictionaryRef}:Props
   }
 
   async function answer(rating:number){
-    if(!currentCard||busy)return
-    setError('');setMessage('')
+    if(!currentCard||inFlight.current)return
+    inFlight.current=true;setError('');setMessage('')
     setBusy(true)
     try{
       const result=await rpc<{duplicate:boolean,card:QueueCard}>('review_answer',{
@@ -182,7 +184,7 @@ export function StudyCenter({disabled,jump,onPlan,reviewRef,dictionaryRef}:Props
       setMessage('Ответ сохранён. Следующее повторение: '+formatDue(result.card.state.due_at)+'.')
       await refreshQueue()
     }catch(e){setError(errorText(e))}
-    finally{setBusy(false)}
+    finally{inFlight.current=false;setBusy(false)}
   }
 
   async function undoLast(){

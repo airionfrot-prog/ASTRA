@@ -54,25 +54,34 @@ function AstridCalendarFactory(React,requestOverride){
  }
  function inLocalHost(){return (location.protocol==='dsh-app:'&&location.hostname==='app')||(/^https?:$/.test(location.protocol)&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))}
  function errorText(error){
-  if(error.code==='conflict'||error.code==='409')return 'Запись была изменена в другом окне или агентом. Обновите календарь и повторите.'
-  if(error.code==='not_found')return 'Запись больше не существует. Обновите календарь.'
-  if(error.code==='protected')return 'Это событие управляется источником расписания.'
-  if(error.code==='storage')return 'Локальная база временно недоступна. Повторите запрос.'
-  if(error.code==='invalid')return 'Проверьте заполненные поля.'
-  if(error.code==='calendar_invalid'&&error.detail)return String(error.detail)
-  if(error.message&&error.message!=='Failed to fetch')return String(error.message)
+  const code=error?.code||error?.message
+  if(code==='mutation_status_unknown'||code==='request_conflict')return 'Результат сохранения не подтверждён. Календарь обновляется; проверьте запись перед повтором.'
+  if(code==='conflict'||code==='409')return 'Запись была изменена в другом окне или агентом. Обновите календарь и повторите.'
+  if(code==='not_found')return 'Запись больше не существует. Обновите календарь.'
+  if(code==='protected')return 'Это событие управляется источником расписания.'
+  if(['storage','unavailable','503','local','origin','403'].includes(code))return 'Локальное ядро недоступно. Проверьте запуск ASTRID и обновите календарь.'
+  if(code==='busy'||code==='429')return 'Ядро занято. Дождитесь завершения текущего действия.'
+  if(code==='invalid')return 'Проверьте заполненные поля.'
+  if(code==='calendar_invalid'&&error?.detail)return String(error.detail)
+  if(error?.message&&/[а-яё]/i.test(error.message))return String(error.message)
   return 'Локальная база недоступна. Проверьте запуск ядра ASTRID.'
  }
  async function request(action,data={},signal){
   if(requestOverride)return requestOverride(action,data,signal)
   if(!inLocalHost())throw Error('Календарь доступен только в локальной оболочке ASTRID.')
-  const r=await fetch('/api/astrid-local/v1',{method:'POST',headers:{'Content-Type':'application/json','X-Astrid-Local':location.protocol==='dsh-app:'?'desktop-v1':'1'},body:JSON.stringify({op:'calendar',action,...data}),redirect:'error',cache:'no-store',signal:signal||AbortSignal.timeout?.(16000)})
+  let r
+  try{r=await fetch('/api/astrid-local/v1',{method:'POST',headers:{'Content-Type':'application/json','X-Astrid-Local':location.protocol==='dsh-app:'?'desktop-v1':'1'},body:JSON.stringify({op:'calendar',action,...data}),redirect:'error',cache:'no-store',signal:signal||AbortSignal.timeout?.(16000)})}
+  catch(error){
+   if(['event_create','event_update','event_delete','task_create','task_update','task_delete','series_commit'].includes(action)){
+    const uncertain=new Error('mutation_status_unknown');uncertain.code='mutation_status_unknown';throw uncertain
+   }throw error
+  }
   let j;try{j=await r.json()}catch{throw Error('Локальное ядро не ответило в формате календаря.')}
   if(!r.ok||!j.ok){let e=new Error(j.detail||j.error||'Ошибка '+r.status);e.code=j.error||String(r.status);e.detail=j.detail;throw e}
   return j.value
  }
  const css=`
-.calx{--c-surface:#101012;--c-panel:#1c1c1f;--c-ink:#f2f2f4;--c-muted:#a8a8b2;--c-border:#3b3b40;--c-hot:#ed5e52;--c-norm:#303035;min-width:0;color:var(--c-ink);display:flex;flex-direction:column;gap:14px}
+.calx{--c-surface:#101012;--c-panel:#1c1c1f;--c-ink:#f2f2f4;--c-muted:#a8a8b2;--c-border:#3b3b40;--c-hot:#e8e8e8;--c-norm:#303035;min-width:0;color:var(--c-ink);display:flex;flex-direction:column;gap:14px}
 .calx *{box-sizing:border-box;min-width:0}.calx p{margin:0}.calx .cx-title{font-size:clamp(23px,3cqw,35px);font-weight:550;letter-spacing:-.7px;line-height:1.13}
 .calx .cx-cap{font:11px/1.3 "IBM Plex Mono",Consolas,monospace;letter-spacing:.11em;text-transform:uppercase;color:var(--c-muted)}
 .calx .cx-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,25%,310px);gap:12px;align-items:start}
@@ -81,7 +90,7 @@ function AstridCalendarFactory(React,requestOverride){
 .calx .cx-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 18px 4px}
 .calx .cx-nav,.calx .cx-actions,.calx .cx-week-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .calx button{min-height:34px;border-radius:9px!important;border:1px solid var(--c-border);font-size:12px;font-weight:500;line-height:1.2}
-.calx button:focus-visible,.calx input:focus-visible,.calx select:focus-visible,.calx textarea:focus-visible{outline:2px solid #ed5e52;outline-offset:2px}
+.calx button:focus-visible,.calx input:focus-visible,.calx select:focus-visible,.calx textarea:focus-visible{outline:2px solid #e8e8e8;outline-offset:2px}
 .calx button:disabled{opacity:.42;cursor:not-allowed}
 .calx .cx-nav button{padding:8px 11px}.calx .cx-segment{display:flex;gap:3px;padding:3px;border:1px solid var(--c-border);border-radius:11px;background:#151518}
 .calx .cx-segment button{padding:7px 10px;background:transparent;border-color:transparent}.calx .cx-segment button[aria-pressed=true]{background:#f2f2f4;color:#101012;border-color:#f2f2f4}
@@ -89,51 +98,123 @@ function AstridCalendarFactory(React,requestOverride){
 .calx .cx-zonebar .cx-cap{display:block;margin-bottom:4px}.calx select,.calx input,.calx textarea{border:1px solid var(--c-border);border-radius:8px;background:#26262a;padding:8px 9px;font:inherit;min-height:34px;color:inherit}
 .calx .cx-zones{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.calx .cx-zones>label{display:flex;flex-direction:column;gap:6px;max-width:185px;letter-spacing:0;text-transform:none;font-size:12px}
 .calx .cx-month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--c-border);border-left:1px solid var(--c-border);margin:0 12px 12px;border-radius:12px;overflow:hidden}
-.calx .cx-dow{text-align:center;padding:9px 1px;color:#b8b8c2;background:#202023;border-right:1px solid var(--c-border);border-bottom:1px solid var(--c-border);font:10px monospace;text-transform:uppercase;letter-spacing:.05em}
+.calx .cx-dow{text-align:center;padding:9px 1px;color:#b8b8c2;background:#202023;border-right:1px solid var(--c-border);border-bottom:1px solid var(--c-border);font:11px monospace;text-transform:uppercase;letter-spacing:.05em}
 .calx .cx-mobile-count{display:none}.calx .cx-day{background:#1b1b1e;border-bottom:1px solid var(--c-border);border-right:1px solid var(--c-border);min-height:106px;display:flex;flex-direction:column;gap:3px;padding:6px 5px 8px;overflow:hidden}
-.calx .cx-day.outside{background:#171719;color:#83838e}.calx .cx-day.selected{box-shadow:inset 0 0 0 1px #e8685e;background:#292225}
+.calx .cx-day.outside{background:#171719;color:#83838e}.calx .cx-day.selected{box-shadow:inset 0 0 0 1px #d7d7d7;background:#252525}
 .calx .cx-day-head{display:flex;align-items:center;justify-content:space-between}
 .calx .cx-day-number{height:28px;min-height:28px;width:28px;flex:none;border:0!important;border-radius:8px!important;font:15px/1 monospace;padding:0;background:transparent}
 .calx .cx-day-number[aria-current=date]{background:#f2f2f4;color:#101012}.calx .cx-day-add{height:27px;min-height:27px;width:25px;padding:0;font:18px/1 monospace;background:transparent;border-color:transparent;color:#9e9ea6}
 .calx .cx-day-add:hover{background:#3a3a40;color:#fff}
-.calx .cx-chip{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:22px;padding:4px 5px;background:#2c2c32;border:0;border-left:2px solid #b5b5c5;border-radius:5px!important;font-size:11px}.calx .cx-chip.task{border-color:#ed5e52;background:#332427}.calx .cx-chip.done{opacity:.6;text-decoration:line-through}
-.calx .cx-chip .cx-chiptime{font:10px monospace;color:#d0d0da;margin-right:4px}.calx .cx-more{background:transparent;color:#c2c2cc;min-height:18px;text-align:left;border:0;padding:2px;font-size:10px}
+.calx .cx-chip{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:22px;padding:4px 5px;background:#2c2c32;border:1px solid #565656;border-radius:5px!important;font-size:11px}.calx .cx-chip.task{border-color:#e8e8e8;background:#2b2b2b}.calx .cx-chip.done{opacity:.6;text-decoration:line-through}
+.calx .cx-chip .cx-chiptime{font:11px monospace;color:#d0d0da;margin-right:4px}.calx .cx-more{background:transparent;color:#c2c2cc;min-height:18px;text-align:left;border:0;padding:2px;font-size:11px}
 .calx .cx-aside .daybig{font-size:48px;line-height:.98;font-weight:250;letter-spacing:-.05em}.calx .cx-aside .cx-daylabel{font-size:18px;line-height:1.2}.calx .cx-aside .cx-daydesc{border-bottom:1px solid var(--c-border);padding-bottom:12px}
 .calx .cx-agenda-row{border:1px solid #39393e;border-radius:10px;background:#252529;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:7px;padding:9px}
-.calx .cx-agenda-row button:first-child{padding:0;border:0;background:transparent;min-height:21px;text-align:left}.calx .cx-agenda-row .cx-dot{width:7px;height:7px;background:#b8b8c5;border-radius:50%;margin:7px 4px}.calx .cx-agenda-row .cx-check{width:24px;height:24px;border:1px solid #8e8e9b!important;text-align:center!important;border-radius:7px!important;color:#fff}
+.calx .cx-agenda-row button:first-child{padding:0;border:0;background:transparent;min-height:21px;text-align:left}.calx .cx-agenda-row .cx-check{width:24px;height:24px;border:1px solid #8e8e9b!important;text-align:center!important;border-radius:7px!important;color:#fff}
 .calx .cx-agenda-record{display:flex;flex-direction:column;align-items:flex-start;gap:6px;background:transparent;border:0;padding:0;min-height:0;text-align:left;line-height:1.3;overflow-wrap:anywhere}.calx .cx-agenda-record b{font-size:13px;font-weight:600}.calx .cx-agenda-record.done b{text-decoration:line-through;color:#9f9fa9}
 .calx .cx-muted{color:var(--c-muted);font-size:12px;line-height:1.45}.calx .cx-status{padding:9px 12px;min-height:35px;background:#242428;border:1px solid #38383d;border-radius:10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.calx .cx-status.error{background:#332224;border-color:#6a3738;color:#ffd9d6}
+.calx .cx-status.error{background:#292929;border-color:#a1a1a1;color:#f2f2f2}
 .calx .cx-scroll{overflow:auto;scrollbar-width:thin;max-height:65vh;min-height:320px;border-top:1px solid var(--c-border);margin:0 12px 12px;border-radius:9px}
 .calx .cx-timeline{--cx-cols:7;display:grid;grid-template-columns:48px repeat(var(--cx-cols),minmax(85px,1fr));min-width:calc(48px + var(--cx-cols) * 85px);grid-template-rows:auto auto 1344px}
 .calx .cx-time-title,.calx .cx-day-title,.calx .cx-label-all,.calx .cx-all-day{background:#202024;border-right:1px solid var(--c-border);border-bottom:1px solid var(--c-border);padding:7px 5px}
 .calx .cx-time-title,.calx .cx-day-title{position:sticky;top:0;z-index:4;height:48px;min-height:48px;text-align:center}
-.calx .cx-day-title button{border:0;width:100%;padding:5px 2px;background:transparent;font:12px monospace}.calx .cx-day-title.selected{background:#3d2829}
+.calx .cx-day-title button{border:0;width:100%;padding:5px 2px;background:transparent;font:12px monospace}.calx .cx-day-title.selected{background:#303030}
 .calx .cx-all-day{display:flex;flex-direction:column;gap:3px;min-height:34px;max-height:124px;overflow:auto}.calx .cx-all-day,.calx .cx-label-all{position:sticky;top:48px;z-index:3}
-.calx .cx-label-all{font:10px monospace;color:#b8b8c2;text-align:center}
-.calx .cx-times{position:relative;background:#18181c;grid-row:3;color:#b3b3be}.calx .cx-times span{position:absolute;right:5px;font:10px monospace;transform:translateY(-50%)}
+.calx .cx-label-all{font:11px monospace;color:#b8b8c2;text-align:center}
+.calx .cx-times{position:relative;background:#18181c;grid-row:3;color:#b3b3be}.calx .cx-times span{position:absolute;right:5px;font:11px monospace;transform:translateY(-50%)}
 .calx .cx-hourcol{position:relative;background:#1a1a1e;border-right:1px solid var(--c-border);background-image:linear-gradient(to bottom,#39393e 1px,transparent 1px);background-size:100% 56px}
-.calx .cx-hourcol.selected{background-color:#242023}
+.calx .cx-hourcol.selected{background-color:#272727}
 .calx .cx-hour-add{position:absolute;left:0;right:0;width:100%;height:56px;opacity:0;border:0;background:transparent;border-radius:0!important}.calx .cx-hour-add:hover,.calx .cx-hour-add:focus-visible{opacity:1;background:#ffffff0b}
-.calx .cx-event-block{position:absolute;white-space:normal;overflow:hidden;text-overflow:ellipsis;text-align:left;padding:4px 6px;display:flex;flex-direction:column;align-items:start;justify-content:flex-start;z-index:1;min-height:14px;border:1px solid #535360;border-left:3px solid #bebec8;border-radius:7px!important;background:#393941;font-size:11px;line-height:1.2;overflow-wrap:anywhere}
-.calx .cx-event-block.task{background:#472f31;border-color:#8e4a4b;border-left-color:#ed5e52}.calx .cx-event-block.done{opacity:.6;text-decoration:line-through}
+.calx .cx-event-block{position:absolute;white-space:normal;overflow:hidden;text-overflow:ellipsis;text-align:left;padding:4px 6px;display:flex;flex-direction:column;align-items:start;justify-content:flex-start;z-index:1;min-height:14px;border:1px solid #757575;border-radius:7px!important;background:#393941;font-size:11px;line-height:1.2;overflow-wrap:anywhere}
+.calx .cx-event-block.task{background:#373737;border-color:#909090;border-color:#909090}.calx .cx-event-block.done{opacity:.6;text-decoration:line-through}
 .calx .cx-event-block.short{display:block;white-space:nowrap;text-overflow:ellipsis;padding:3px 4px;line-height:1.2}.calx .cx-event-block.short small{display:inline;margin-right:3px}.calx .cx-event-block:focus-visible,.calx .cx-event-block:hover{z-index:5;min-height:45px}
-.calx .cx-nowline{position:absolute;left:0;right:0;height:2px;background:#ed5e52;z-index:2;pointer-events:none}
+.calx .cx-nowline{position:absolute;left:0;right:0;height:2px;background:#e8e8e8;z-index:2;pointer-events:none}
 .calx .cx-modal{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#202024;border:1px solid #45454c;border-radius:19px;color:#f2f2f4;padding:22px;gap:13px}
 .calx .cx-modal::backdrop{background:#000b}.calx .cx-modal form{display:flex;flex-direction:column;gap:13px}
 .calx .cx-modal h2{margin:0;font-size:24px;font-weight:600}.calx .cx-field{display:flex;flex-direction:column;gap:5px;letter-spacing:0;text-transform:none;font:12px/1.3 "Segoe UI",sans-serif}
 .calx .cx-field :is(input,textarea,select){width:100%;font-size:14px}.calx .cx-field textarea{min-height:75px;resize:vertical}
 .calx .cx-field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.calx .cx-checkbox{display:flex;align-items:center;gap:8px;font-size:13px;letter-spacing:0;text-transform:none;cursor:pointer}
-.calx .cx-checkbox input{min-height:0;accent-color:#ed5e52}.calx .cx-danger{color:#ffb5ad;border-color:#794347}.calx .cx-btn-primary{background:#f0f0f3;color:#101012;border-color:#f0f0f3;font-weight:650}.calx .cx-btn-primary:hover{background:#dedee4}
+.calx .cx-checkbox input{min-height:0;accent-color:#e8e8e8}.calx .cx-danger{color:#f2f2f2;border-color:#828282}.calx .cx-btn-primary{background:#f0f0f3;color:#101012;border-color:#f0f0f3;font-weight:650}.calx .cx-btn-primary:hover{background:#dedee4}
 .calx .cx-doc-review{max-height:260px;overflow:auto;border:1px solid var(--c-border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
 @container(max-width:1100px){.calx .cx-body{grid-template-columns:minmax(0,1fr) 225px}.calx .cx-day{min-height:90px;padding:4px 3px}.calx .cx-aside{padding:14px}}
 @container(max-width:850px){.calx .cx-body{grid-template-columns:1fr}.calx .cx-aside{max-height:none;position:static}.calx .cx-day{min-height:92px}}
-@container(max-width:590px){.calx .cx-controls,.calx .cx-zonebar{padding:12px 10px}.calx .cx-month,.calx .cx-scroll{margin:0 6px 6px}.calx .cx-day{min-height:62px;padding:3px 2px;gap:1px}.calx .cx-chip{display:none}.calx .cx-mobile-count{display:block;text-align:center;font:10px/1 monospace;color:#d4d4de;margin:4px auto}.calx .cx-more{display:none}.calx .cx-chiptime{display:none}.calx .cx-day-add{display:none}.calx .cx-day-number{width:100%;height:34px;min-height:34px;font-size:13px}.calx .cx-more{font-size:9px}.calx .cx-field-row{grid-template-columns:1fr}.calx .cx-zonebar .cx-zones>label{max-width:140px}}
+@container(max-width:590px){.calx .cx-controls,.calx .cx-zonebar{padding:12px 10px}.calx .cx-month,.calx .cx-scroll{margin:0 6px 6px}.calx .cx-day{min-height:62px;padding:3px 2px;gap:1px}.calx .cx-chip{display:none}.calx .cx-mobile-count{display:block;text-align:center;font:11px/1 monospace;color:#d4d4de;margin:4px auto}.calx .cx-more{display:none}.calx .cx-chiptime{display:none}.calx .cx-day-add{display:none}.calx .cx-day-number{width:100%;height:34px;min-height:34px;font-size:13px}.calx .cx-more{font-size:11px}.calx .cx-field-row{grid-template-columns:1fr}.calx .cx-zonebar .cx-zones>label{max-width:140px}}
+/* FRID: a single, padded calendar/agenda work surface; neutral day marks. */
+.calx{--c-surface:#101010;--c-panel:#181818;--c-ink:#f2f2f2;--c-muted:#aaa;--c-border:#363636;--c-hot:#e8e8e8;--c-norm:#303030;gap:12px}
+.calx .cx-body{grid-template-columns:minmax(0,1.9fr) minmax(230px,1fr);gap:0;align-items:stretch;border:1px solid #444;border-radius:20px;overflow:hidden;background:#181818}
+.calx .cx-main,.calx .cx-aside{border:0;border-radius:0;background:#181818}
+.calx .cx-main{padding:18px 22px 16px}
+.calx .cx-aside{position:static;max-height:none;overflow:visible;border-left:1px solid #363636;padding:24px;gap:14px;align-self:stretch}
+.calx .cx-controls{padding:0 0 11px;border-bottom:1px solid #363636;align-items:center}
+.calx .cx-title{font-size:22px;font-weight:680;letter-spacing:-.02em}
+.calx .cx-nav button{background:transparent!important;border-color:transparent!important;padding:5px 8px;min-height:30px}
+.calx .cx-nav button:hover{background:#333!important}
+.calx .cx-zonebar{padding:10px 0 12px;gap:8px;align-items:center}
+.calx .cx-zones>label{font-size:11px;gap:3px}.calx .cx-zones input{width:128px;padding:6px 8px;font-size:11px;min-height:30px;background:#202020}
+.calx .cx-actions{gap:4px}.calx .cx-actions>button{padding:6px 8px;font-size:11px;min-height:30px}
+.calx .cx-segment{border-radius:9px;padding:3px;gap:2px}.calx .cx-segment button{padding:5px 8px;font-size:11px;min-height:27px}
+.calx .cx-segment button[aria-pressed=true],.calx .cx-segment button[aria-pressed=true]:hover{background:#ededed;color:#171717;border-color:#ededed;transition:none}
+.calx .cx-month{margin:0;border:0;border-radius:0;gap:4px}
+.calx .cx-dow{background:transparent;border:0;padding:3px 1px 9px;color:#a6a6a6}
+.calx .cx-day{position:relative;display:block;min-height:clamp(67px,9vh,105px);padding:0;border:1px solid #333;border-radius:7px;background:#1a1a1a}
+.calx .cx-day.outside{background:#1a1a1a;color:#a1a1a1}.calx .cx-day.selected{box-shadow:none;background:#ebebeb;border-color:#ebebeb;color:#171717}
+.calx .cx-day-head{position:absolute;inset:0}.calx .cx-day-number{position:absolute;inset:0;width:100%;height:100%;display:flex;align-items:flex-start;justify-content:flex-start;padding:7px 9px;border:0!important;border-radius:6px!important;color:inherit;background:transparent;font-size:13px;font-weight:450}
+.calx .cx-day-number[aria-current=date]{background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px}
+.calx .cx-day.selected .cx-day-number{font-weight:750;color:#161616}
+.calx .cx-day:hover:not(.selected){border-color:#626262;background:#232323}
+.calx .cx-day-number:hover{background:transparent!important}
+.calx .cx-day-add{display:block;position:absolute;right:4px;top:3px;z-index:2;opacity:0;min-height:23px;width:24px;color:inherit;border:0;background:transparent}
+.calx .cx-day:hover .cx-day-add,.calx .cx-day-add:focus-visible{opacity:1}.calx .cx-day-add:hover{background:#8884!important;color:inherit}
+
+
+
+
+.calx .cx-daydesc{padding-bottom:10px;border:0}.calx .cx-inspect-date{display:flex;align-items:end;gap:9px;margin:7px 0 5px}
+.calx .cx-aside .daybig{font-size:45px;font-weight:700;letter-spacing:-.04em;line-height:1}.calx .cx-daylabel{font-size:13px;color:#ccc;padding-bottom:3px}
+.calx .cx-agenda-row{border:0;border-bottom:1px solid #343434;border-radius:0;background:transparent;grid-template-columns:58px minmax(0,1fr);padding:11px 0;gap:8px;align-items:start}
+.calx .cx-agenda-clock{font:11px monospace;color:#d7d7d7;padding-top:4px}.calx .cx-agenda-row .cx-check{width:15px;height:15px;min-height:15px;border-radius:4px!important;display:grid;place-items:center;line-height:1;font-size:11px;padding:0;margin-top:3px}
+.calx .cx-agenda-record{background:transparent!important;padding:0!important;min-height:0;border:0!important;gap:4px}
+.calx .cx-agenda-record b{font-size:13px;font-weight:650}.calx .cx-agenda-record small{font-size:11px}
+.calx .cx-agenda-record:hover b{text-decoration:underline}
+.calx .cx-assistant{margin-top:auto;display:flex;flex-direction:column;gap:9px;padding-top:12px}
+
+
+
+.calx .cx-status.error,.calx .cx-danger{background:#292929;border-color:#8c8c8c;color:#f2f2f2}
+.calx .cx-scroll{margin:0;max-height:62vh;border:1px solid #343434;border-radius:9px}.calx .cx-day-title.selected{background:#303030}
+.calx .cx-hourcol.selected{background-color:#272727}.calx .cx-chip.task{background:#303030;border-color:#999}.calx .cx-event-block.task{background:#373737;border-color:#909090}.calx .cx-nowline{background:#ededed}
+.calx .cx-modal{background:#1b1b1b;border-color:#4a4a4a;border-radius:15px}.calx .cx-checkbox input{accent-color:#e8e8e8}.calx :is(button,input,select,textarea):focus-visible{outline-color:#fff}
+@container(max-width:850px){.calx .cx-body{grid-template-columns:1fr}.calx .cx-main{padding:16px}.calx .cx-aside{border-left:0;border-top:1px solid #363636;padding:18px}.calx .cx-day{min-height:80px}}
+@container(max-width:540px){.calx .cx-main{padding:10px}.calx .cx-aside{padding:14px}.calx .cx-day{min-height:53px;padding:0;border-radius:5px}.calx .cx-day-number{width:100%;height:100%;padding:5px;font-size:12px}.calx .cx-day-add{display:none}.calx .cx-month{gap:3px}.calx .cx-zonebar{padding:7px 0}.calx .cx-agenda-row{grid-template-columns:50px minmax(0,1fr)}}
+
+/* No event rails, colored bars, dots or ornamental boxes. */
+.calx .cx-cell-entries{position:absolute;left:8px;right:8px;top:31px;display:flex;flex-direction:column;gap:4px;pointer-events:none;color:#b9b9b9}
+.calx .cx-cell-entries span,.calx .cx-cell-entries small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:11px/1.35 "Segoe UI",sans-serif}
+.calx .cx-cell-entries .done{text-decoration:line-through;color:#a6a6a6}
+.calx .cx-day.selected .cx-cell-entries,.calx .cx-day.selected .cx-cell-entries .done,.calx .cx-day.selected .cx-cell-entries small{color:#111}
+.calx .cx-agenda-row{grid-template-columns:58px minmax(0,1fr);gap:10px;padding:11px 0;border-bottom:1px solid #303030}
+.calx .cx-agenda-row.task{grid-template-columns:58px 15px minmax(0,1fr)}
+.calx .cx-agenda-record{border:0!important;background:transparent!important}
+.calx .cx-chip,.calx .cx-chip.task{border:0!important;border-radius:3px!important;background:transparent!important;padding:5px 3px;color:inherit}
+.calx .cx-event-block,.calx .cx-event-block.task{border:0!important;border-radius:4px!important;background:#343434;border-left:0!important}
+.calx .cx-event-block.task{background:#3e3e3e}
+.calx .cx-scroll{border:0;border-radius:0}
+.calx .cx-segment{border:0;background:transparent}
+.calx .cx-assistant{border:0;padding-top:12px}
+.calx .cx-assistant>button{background:#ededed;color:#171717}
+.calx .cx-daydesc{border:0;padding-bottom:0}
+@container(max-width:540px){.calx .cx-cell-entries{left:5px;right:5px;top:23px;gap:2px}.calx .cx-cell-entries span:nth-child(n+2),.calx .cx-cell-entries small{display:none}.calx .cx-agenda-row{grid-template-columns:50px minmax(0,1fr)}.calx .cx-agenda-row.task{grid-template-columns:50px 15px minmax(0,1fr)}}
+/* Month is one calendar grid, not 35 decorative nested cards. */
+.calx .cx-month{gap:0}
+.calx .cx-day,.calx .cx-day.outside{border:0;border-right:1px solid #303030;border-bottom:1px solid #303030;border-radius:0;background:transparent}
+.calx .cx-day:nth-child(7n){border-right:0}
+.calx .cx-day.selected{background:#ebebeb;border-color:#303030;border-radius:0}
+.calx .cx-day:hover:not(.selected){background:#242424;border-color:#303030}
+.calx .cx-day-number{border-radius:0!important}
 @media(prefers-reduced-motion:reduce){.calx *{transition:none!important}}
 `;
- function Calendar({selected,onSelected,createSignal=0,transfer,searchQuery=''}){
+ function Calendar({selected,onSelected,createSignal=0,transfer,searchQuery='',requestedMode,requestSignal=0,bot}){
    const initialTz=defaultZone()
-   const [tz,setTZ]=useState(initialTz),[zoneInput,setZoneInput]=useState(initialTz),[mode,setMode]=useState(()=>['month','week','day'].includes(stored('view','month'))?stored('view','month'):'month')
+   const [tz,setTZ]=useState(initialTz),[zoneInput,setZoneInput]=useState(initialTz),[mode,setMode]=useState(()=>['month','week','day'].includes(requestedMode)?requestedMode:['month','week','day'].includes(stored('view','month'))?stored('view','month'):'month')
    const [date,setDate]=useState(()=>validDay(selected)?selected:validDay(stored('date',''))?stored('date',''):dateInZone(new Date(),initialTz)),[filter,setFilter]=useState('all')
    const [now,setNow]=useState(()=>new Date()),[rows,setRows]=useState([]),[status,setStatus]=useState({kind:'loading',text:'Загрузка локального календаря…'})
    const [refresh,refetch]=useState(0),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[formError,setFormError]=useState(''),[mutationNotice,setMutationNotice]=useState('')
@@ -143,7 +224,7 @@ function AstridCalendarFactory(React,requestOverride){
    const rangeKey=tz+'|'+range.start+'|'+range.end;
    useEffect(()=>{alive.current=true;const t=setInterval(()=>setNow(new Date()),30000);return()=>{alive.current=false;clearInterval(t)}},[])
    useEffect(()=>{if(validDay(selected)&&selected!==date)setDate(selected)},[selected])
-   useEffect(()=>{remember('view',mode);remember('tz',tz)},[mode,tz])
+   useEffect(()=>{remember('view',mode);remember('tz',tz)},[mode,tz]);useEffect(()=>{if(['month','week','day'].includes(requestedMode))setMode(requestedMode)},[requestSignal,requestedMode])
    useEffect(()=>{const update=()=>refetch(v=>v+1);window.addEventListener('astrid:data',update);const timer=setInterval(()=>{if(document.visibilityState!=='hidden')update()},15000);return()=>{window.removeEventListener('astrid:data',update);clearInterval(timer)}},[])
    useEffect(()=>{
     let controller=new AbortController(),generation=++loadGen.current,previous=currentRange.current;
@@ -192,7 +273,7 @@ function AstridCalendarFactory(React,requestOverride){
     if(mutationLock.current||!isReady)return;
     mutationLock.current=true;setBusy(true);setFormError('');setMutationNotice('')
     try{await request(action,data);if(!alive.current)return;setForm(null);setMutationNotice('Изменения сохранены в локальной базе');refetch(n=>n+1);window.dispatchEvent(new Event('astrid:data'))}
-    catch(error){if(!alive.current)return;setFormError(errorText(error));setMutationNotice(errorText(error));if(error.code==='conflict'||error.code==='409'||error.code==='not_found')refetch(n=>n+1)}
+    catch(error){if(!alive.current)return;setFormError(errorText(error));setMutationNotice(errorText(error));if(['conflict','409','not_found','mutation_status_unknown','request_conflict'].includes(error?.code||error?.message))refetch(n=>n+1)}
     finally{mutationLock.current=false;if(alive.current)setBusy(false)}
    }
    function submit(e){
@@ -277,7 +358,7 @@ function AstridCalendarFactory(React,requestOverride){
      const entries=dayRows(current,s);
      return h('div',{key:s,className:'cx-day'+(s===date?' selected':'')+(s.slice(0,7)!==date.slice(0,7)?' outside':'')},
        cx('cx-day-head',btn(s.slice(-2).replace(/^0/,''),()=>setDay(s),'cx-day-number',{'aria-label':fmt(s,{day:'numeric',month:'long',year:'numeric'})+' · записей '+entries.length,'aria-current':today===s?'date':undefined,'aria-pressed':s===date}),btn('+',()=>{setDay(s);startCreate('event',s)},'cx-day-add',{disabled:!isReady,'aria-label':'Создать событие '+s})),
-       entries.length>0&&h('span',{className:'cx-mobile-count','aria-hidden':'true'},'• '+entries.length),...entries.slice(0,3).map(chip),entries.length>3&&btn('Ещё '+(entries.length-3),()=>setDay(s),'cx-more',{'aria-label':'Показать все '+entries.length+' записей на '+s})
+       cx('cx-cell-entries',...entries.slice(0,2).map((x,i)=>{const label=[x.allDay?'':pad(Math.floor(x.start/60))+':'+pad(x.start%60),x.record.title].filter(Boolean).join(' ');return h('span',{key:x.record.id+':'+i,title:label,className:x.record.done?'done':''},label)}),entries.length>2&&h('small',null,'ещё '+(entries.length-2)))
      )
     }))
    }
@@ -287,15 +368,15 @@ function AstridCalendarFactory(React,requestOverride){
     const timeLabel=h('div',{className:'cx-times',key:'times'},...Array.from({length:24},(_,i)=>h('span',{key:i,style:{top:i*56+7}},pad(i)+':00')))
     const cols=range.dates.map(s=>h('div',{key:'c'+s,className:'cx-hourcol'+(s===date?' selected':'')},
      ...Array.from({length:24},(_,i)=>btn('+',()=>{setDay(s);startCreate('event',s,i*60)},'cx-hour-add',{key:'a'+i,style:{top:i*56},disabled:!isReady,'aria-label':'Создать событие '+s+' '+pad(i)+':00'})),
-     ...lanes(dayRows(current,s)).map(x=>{const r=x.record;return btn(h(React.Fragment,null,h('small',{style:{fontSize:10}},pad(Math.floor(x.start/60))+':'+pad(x.start%60)),r.title),()=>edit(r),'cx-event-block '+r.kind+(r.done?' done':'')+(x.end-x.start<45?' short':''),{key:r.kind+':'+r.id,style:{top:x.start/60*56+'px',height:Math.max(14,(x.end-x.start)/60*56-2)+'px',left:'calc('+x.lane*100/x.lanes+'% + 1px)',width:'calc('+100/x.lanes+'% - 2px)'},title:r.title+' · '+(r.location||''),'aria-label':r.title})}),
+     ...lanes(dayRows(current,s)).map(x=>{const r=x.record;return btn(h(React.Fragment,null,h('small',{style:{fontSize:11}},pad(Math.floor(x.start/60))+':'+pad(x.start%60)),r.title),()=>edit(r),'cx-event-block '+r.kind+(r.done?' done':'')+(x.end-x.start<45?' short':''),{key:r.kind+':'+r.id,style:{top:x.start/60*56+'px',height:Math.max(14,(x.end-x.start)/60*56-2)+'px',left:'calc('+x.lane*100/x.lanes+'% + 1px)',width:'calc('+100/x.lanes+'% - 2px)'},title:r.title+' · '+(r.location||''),'aria-label':r.title})}),
      s===today&&h('div',{className:'cx-nowline',style:{top:todayMinute/60*56+'px'}})))
     return h('div',{className:'cx-scroll',ref:scroll},h('div',{className:'cx-timeline',style:{'--cx-cols':range.dates.length}},h('div',{className:'cx-time-title',key:'zone'},cap('ЧАС')),headers,h('div',{className:'cx-label-all',key:'all'},'Весь день'),allDays,timeLabel,cols))
    }
    function agendaRecord(x){
-    const r=x.record,tm=x.allDay?r.kind==='task'?'Без времени':'Весь день':pad(Math.floor(x.start/60))+':'+pad(x.start%60)+(r.kind==='event'?'–'+pad(Math.floor(x.end/60))+':'+pad(x.end%60):'')
-    return h('div',{className:'cx-agenda-row',key:r.kind+':'+r.id},
-       r.kind==='task'?btn(r.done?'✓':'',()=>toggle(r),'cx-check',{'aria-label':(r.done?'Вернуть: ':'Завершить: ')+r.title,disabled:busy||!isReady}):h('span',{className:'cx-dot','aria-hidden':'true'}),
-       btn(h(React.Fragment,null,h('b',null,r.title),h('small',{className:'cx-muted'},[r.kind==='task'?'Задача':'Событие',tm,r.location,r.editable===false?'Расписание':null,r.kind==='task'&&r.time&&!r.minutes?'Без длительности':null,x.fold?'Переход часового пояса':null].filter(Boolean).join(' · '))),()=>edit(r),'cx-agenda-record'+(r.done?' done':''))
+    const r=x.record
+    return h('div',{className:'cx-agenda-row'+(r.kind==='task'?' task':''),key:r.kind+':'+r.id},
+       h('span',{className:'cx-agenda-clock'},x.allDay?(r.kind==='event'?'Весь день':'—'):pad(Math.floor(x.start/60))+':'+pad(x.start%60)),r.kind==='task'?btn(r.done?'✓':'',()=>toggle(r),'cx-check',{'aria-label':(r.done?'Вернуть: ':'Завершить: ')+r.title,disabled:busy||!isReady}):null,
+       btn(h(React.Fragment,null,h('b',null,r.title),h('small',{className:'cx-muted'},[r.kind==='task'&&r.minutes?r.minutes+' мин':null,r.location,r.editable===false?'Расписание':null,r.kind==='task'&&r.time&&!r.minutes?'Без длительности':null,x.fold?'Переход часового пояса':null].filter(Boolean).join(' · '))),()=>edit(r),'cx-agenda-record'+(r.done?' done':''))
     )
    }
    const rangeTitle=mode==='month'?capitalize(fmt(date,{month:'long',year:'numeric'})):mode==='week'?fmt(range.start,{day:'numeric',month:'long'})+' — '+fmt(add(range.end,-1),{day:'numeric',month:'long',year:'numeric'}):capitalize(fmt(date,{day:'numeric',month:'long',year:'numeric'}));
@@ -305,18 +386,18 @@ function AstridCalendarFactory(React,requestOverride){
      mutationNotice&&cx('cx-status',h('span',{role:'status'},mutationNotice),btn('×',()=>setMutationNotice(''),'',{'aria-label':'Закрыть уведомление'})),
      cx('cx-body',
       cx('cx-main',
-        cx('cx-controls',cx('',cap('TIME / CALENDAR'),h('h2',{className:'cx-title'},rangeTitle)),
+        cx('cx-controls',h('h2',{className:'cx-title'},rangeTitle),
           cx('cx-actions',cx('cx-nav',btn('‹',()=>jump(-1),'',{'aria-label':'Предыдущий '+(mode==='month'?'месяц':mode==='week'?'период':'день')}),btn('Сегодня',()=>setDay(today)),btn('›',()=>jump(1),'',{'aria-label':'Следующий '+(mode==='month'?'месяц':mode==='week'?'период':'день')})),
           cx('cx-segment',...['month','week','day'].map((v,i)=>btn(['Месяц','Неделя','День'][i],()=>setMode(v),'',{key:v,'aria-pressed':mode===v}))))),
         cx('cx-zonebar',cx('cx-zones',h('label',null,'Дата',h('input',{type:'date',lang:'ru-RU',value:date,onChange:e=>setDay(e.target.value),'aria-label':'Перейти к дате'})),
          h('label',null,'Часовой пояс',h('input',{list:'cx-zone-list',value:zoneInput,onChange:e=>setZoneInput(e.target.value),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();if(zoneOK(zoneInput.trim())){setTZ(zoneInput.trim());e.target.setCustomValidity('')}else{e.target.setCustomValidity('Введите действительный пояс IANA');e.target.reportValidity()}}},onBlur:e=>{if(zoneOK(zoneInput.trim())){setTZ(zoneInput.trim());setZoneInput(zoneInput.trim());e.target.setCustomValidity('')}else{setZoneInput(tz);e.target.setCustomValidity('')}},onFocus:e=>e.target.select(),'aria-label':'Часовой пояс (IANA)'}),h('datalist',{id:'cx-zone-list'},...Array.from(new Set([tz,'Europe/Moscow','Europe/Volgograd','Europe/Kaliningrad','Asia/Yekaterinburg','Europe/Berlin','UTC','America/New_York'])).map(s=>h('option',{key:s,value:s}))))),
          cx('cx-actions',cx('cx-segment',...['all','event','task'].map((v,i)=>btn(['Все','События','Задачи'][i],()=>setFilter(v),'',{key:v,'aria-pressed':filter===v}))),btn('Импорт ICS',()=>openTools('import'),'outline',{disabled:!isReady,title:'Импорт iCalendar','aria-label':'Импорт ICS'}),btn('Экспорт ICS',()=>openTools('export'),'outline',{disabled:!isReady,title:'Экспорт iCalendar','aria-label':'Экспорт ICS'}))),
         mode==='month'?month():timeline()),
-      cx('cx-aside',cap('DAY / AGENDA'),cx('cx-daydesc',h('div',{className:'daybig'},date.slice(-2)),h('div',{className:'cx-daylabel'},capitalize(fmt(date,{weekday:'long'}))+' · '+fmt(date,{month:'long'})),muted(countLabel(selectedRows.length))),
+      cx('cx-aside',cx('cx-daydesc',cx('cx-inspect-date',h('div',{className:'daybig'},date.slice(-2)),h('div',{className:'cx-daylabel'},capitalize(fmt(date,{weekday:'long'}))))),
        cx('cx-actions',primary('+ Событие',()=>startCreate('event',date),{disabled:!isReady||busy}),btn('+ Задача',()=>startCreate('task',date),'',{disabled:!isReady||busy})),
        selectedRows.length?selectedRows.map(agendaRecord):muted(!isReady?'Записи пока недоступны.':term?'В этот день нет записей по запросу.':filter!=='all'?'Нет записей выбранного типа.':'Свободный день. Можно запланировать встречу, учёбу или отдых.'),
        noDate.length?cx('',cap('БЕЗ ДАТЫ'),...noDate.map(r=>agendaRecord({record:r,allDay:true,start:0,end:1440}))):null,
-       transfer&&btn('Обсудить день с ASTRID',()=>transfer('Помоги составить план на '+date+'. Используй фактические данные локального календаря через calendar_range.'),'outline'))),editor())
+       transfer&&cx('cx-assistant',btn('Обсудить день',()=>transfer('Помоги составить план на '+date+'. Используй фактические данные локального календаря через calendar_range.'))))),editor())
  }
  return {Calendar,helpers:{add,addMonth,weekStart,layoutRange,normalize,interval,dayRows,lanes,dateInZone,validDay,isoAt,zoneOK,wallOffsets},css}
 }

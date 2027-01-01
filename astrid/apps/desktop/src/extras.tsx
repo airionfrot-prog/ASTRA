@@ -71,15 +71,8 @@ export function Graph({files,edit}:{files:EntryFile[],edit:(f:EntryFile)=>void})
  const neighbors=notes.filter(n=>n!==center&&(links(center).includes(n.name.toLowerCase())||links(n).includes(center.name.toLowerCase())))
  return <div className="deskForm">
   <select value={selected} aria-label="Центральная заметка" onChange={e=>select(e.target.value)}>{notes.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select>
-  {neighbors.length?<svg viewBox="0 0 540 330" className="graphView">
-    {neighbors.slice(0,8).map((n,i)=>{
-     const a=2*Math.PI*i/Math.min(8,neighbors.length),x=270+180*Math.cos(a),y=160+125*Math.sin(a)
-     return <g key={n.id} onClick={()=>select(n.id)}><path d={'M270 160L'+x+' '+y} stroke="#9facd4"/>
-       <circle cx={x} cy={y} r="7" fill="#154ef1"/><text x={x} y={y+22}>{n.name.slice(0,19)}</text></g>
-    })}
-    <circle cx="270" cy="160" r="13" fill="#131315"/><text x="270" y="188">{center.name.slice(0,28)}</text>
-  </svg>:<p>Связей пока нет. Вставьте в заметку [[Название другой заметки]].</p>}
+  {neighbors.length?<p>Связанные заметки: {neighbors.length}</p>:<p>Связей пока нет. Вставьте в заметку [[Название другой заметки]].</p>}
   <button className="primary" onClick={()=>edit(center)}>Открыть заметку</button>
-  {neighbors.map(n=><button key={n.id} onClick={()=>select(n.id)}>{n.name} ↗</button>)}
+  {neighbors.map(n=><button key={n.id} onClick={()=>select(n.id)}>{n.name}</button>)}
  </div>
 }

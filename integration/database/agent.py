@@ -3,6 +3,7 @@ from datetime import date,time
 from uuid import uuid4
 import json
 from core.application.universe import snapshot,sync
+from core.application.agent_reliability import candidate_rows
 
 SCOPES=('memory','organizer','study','workspace')
 TASKS=('task','note','goal','project')
@@ -337,11 +338,9 @@ def agent(db,req):
         require(state in ('active','pending','deleted','rejected','done','all'))
         offset=req.get('offset',0)
         require(type(offset) is int and offset>=0)
-        args=[] if browsing else [req['id']]
-        clause='' if browsing else ' AND object_id=?'
-        sql="""SELECT stream,object_id,status,revision,payload FROM astrid_objects
-            WHERE stream IN ('memory','organizer','study','workspace')"""+clause+' ORDER BY modified DESC,oid DESC'
-        for stream,rid,status,revision,payload in db.execute(sql,args):
+        if not browsing:
+            require(isinstance(req.get('id'),str) and bool(req['id']))
+        for stream,rid,status,revision,payload in candidate_rows(db,scope,state,browsing,req.get('id')):
             row=json.loads(payload)
             section=scope_of(stream,row)
             if scope not in ('all',section) and not (browsing and scope=='study' and section=='workspace' and row.get('course')):
@@ -353,9 +352,10 @@ def agent(db,req):
                     continue
                 if req.get('course') and req['course']!=row.get('course'):
                     continue
-                text=' '.join(str(row.get(k,'')) for k in ('id','text','name','source','project','collection','course','date','context','type')).casefold()
-                if not all(t in text for t in terms):
-                    continue
+                if terms:
+                    text=' '.join(str(row.get(k,'')) for k in ('id','text','name','source','project','collection','course','date','context','type')).casefold()
+                    if not all(t in text for t in terms):
+                        continue
                 objects.append(dict(space=section,id=rid,status=status,revision=revision,
                                     project=row.get('project'),folderId=row.get('folderId',''),path=paths.get(row.get('folderId'),[]),
                                     title=(row.get('name') or row.get('text',''))[:160],date=row.get('date'),course=row.get('course')))

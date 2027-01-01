@@ -1,0 +1,8 @@
+/* Embedded GenOffice Docs: neutral application chrome only, not the document. */
+:root[data-theme=dark]{--surface:#191919;--surface-subtle:#242424;--chrome-bg:#181818;--ribbon-frame-bg:#181818;--canvas:#242424;--border:#373737;--border-subtle:#343434;--border-strong:#595959;--hover:#303030;--pressed:#3c3c3c;--active-bg:#424242;--ribbon-card-shadow:none;--accent:#eeeeee;--accent-soft:#343434;--bg:#141414}
+.ribbon-collapsible.ribbon-collapsible>:is([data-ribbon-body],.ribbon-ai-card){box-shadow:none;border:1px solid #383838;border-radius:7px}
+.editor-scroll{background:#242424}
+.nav-pane{background:#191919}
+.nav-thumb{box-shadow:none}
+.nav-thumb.on{outline:2px solid #e7e7e7!important}
+.status-bar{background:#181818}

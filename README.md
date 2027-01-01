@@ -19,3 +19,11 @@
 В Windows после подготовки Python из `astrid/requirements.lock` и полного закрытия Harness: `powershell -File astrid/scripts/install-harness.ps1 -Profile desktop -Launch`. Скрипт работает с локальными пакетами, не перезаписывает пользовательскую SQLite и не удаляет рабочие плагины. Перед запуском нового пресета проверьте описание существующих профилей в инструкции. Для Linux/стандартного DSH используйте `dsh plugin --profile web add <tarball>` и отдельный профиль. Конкретный Windows runtime и внешние модели требуют проверки на целевом компьютере.
 
 Встроенная лаборатория «Почерк»: `harness-plugins/dsh-astrid-penlab/studio.html` можно открыть автономно, либо использовать штатный раздел Harness. Она не отправляет команды плоттеру.
+
+## FRID, функциональная приёмка и разработка
+
+Действующий UI-контракт: [FRID](astrid/docs/design/ASTRID.md),
+[независимая визуальная приёмка](astrid/docs/design/FRID-IMPECCABLE.md). Результаты реальной приёмки и
+ограничения целевого Windows-оборудования: [FRID-ACCEPTANCE](astrid/docs/FRID-ACCEPTANCE.md).
+Старый светлый UI kit сохранён для совместимости. Не переносите демонстрационные
+данные в рабочий профиль.

@@ -39,7 +39,7 @@ function Intake({section,profile,files,save,open,enqueue,calendar,upload,program
    <div className="wsStack">
     <div className="sheet"><small>Подключение · недоступно</small><h2>{inbox?mode:web?'BrowserOS neo':'Астрид'}</h2>
      <p>{inbox?'Автоматическое получение и отправка сообщений отключены. Можно разобрать скопированный текст.':web?'Нет активной сессии портала. Используйте ручной импорт материалов.':'Поручение сохранится на устройстве. Для автоматического запуска нужен подключённый исполнитель.'}</p>
-     <button onClick={()=>open(inbox?'Подключения':web?'Разрешения':'Модели')}>Настроить ↗</button>
+     <button onClick={()=>open(inbox?'Подключения':web?'Разрешения':'Модели')}>Настроить</button>
     </div>
     <div className="sheet"><h2>Быстрые действия</h2>
     {web?<><button onClick={calendar}>Импорт расписания в планере</button><button onClick={upload}>Загрузить файл</button></>:<>
@@ -114,7 +114,7 @@ function Exam({profile,program,study}:PanelProps){
      </>:shown?<pre>{item.a}</pre>:<button className="primary" onClick={()=>reveal(true)}>Открыть ответ</button>}
      {(shown||mode==='ОСКЭ')&&<div className="stationTools"><button onClick={()=>grade(true)}>В ошибки</button><button className="primary" onClick={()=>grade(false)}>Знаю</button></div>}
     </>:<p>{mode==='Ошибки'?'Ошибок пока нет':'Добавьте первый вопрос для тренировки'}</p>}
-    <button onClick={study}>Повторение карточек ↗</button><button onClick={()=>program(2)}>Тренировка по фото ↗</button>
+    <button onClick={study}>Повторение карточек</button><button onClick={()=>program(2)}>Тренировка по фото</button>
    </div>
    <form className="sheet" onSubmit={e=>{e.preventDefault();put([...bank,{id:crypto.randomUUID(),q:q.trim(),a:a.trim(),bad:false}]);question('');answer('');pick(bank.length);reset();if(mode==='Ошибки')choose('Билеты')}}>
     <h2>Добавить билет</h2>
@@ -142,12 +142,12 @@ function Compare({files,upload,program}:PanelProps){
  const available=files.filter(f=>f.kind==='image')
  const [ids,set]=useState(available.slice(0,2).map(f=>f.id))
  return <>
-  <div className="stationTools"><button className="primary" onClick={upload}>Добавить препарат</button><button onClick={()=>program(2)}>Открыть атлас</button></div>
+  <div className="stationTools"><button className="primary" onClick={upload}>Добавить изображение</button><button onClick={()=>program(2)}>Открыть атлас</button></div>
   <div className="wsCols">{[0,1].map(n=>{
     const f=available.find(i=>i.id===ids[n])
-    return <div key={n} className="wsStack"><select aria-label={'Препарат '+(n+1)} value={ids[n]||''} onChange={e=>{const next=ids.slice();next[n]=e.target.value;set(next)}}>
+    return <div key={n} className="wsStack"><select aria-label={'Изображение '+(n+1)} value={ids[n]||''} onChange={e=>{const next=ids.slice();next[n]=e.target.value;set(next)}}>
      <option value="">Выберите изображение</option>{available.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>
-     {f?<Frame key={f.id} file={f}/>:<div className="slideEmpty">0{n+1} / Препарат</div>}
+     {f?<Frame key={f.id} file={f}/>:<div className="slideEmpty">0{n+1} / Изображение</div>}
     </div>
   })}</div>
  </>
@@ -199,13 +199,15 @@ function Recordings({profile,save,program,enqueue}:PanelProps){
  const started=useRef(0)
  const alive=useRef(true)
  const [pending,wait]=useState(false)
+ const transitioning=useRef(false)
  useEffect(()=>{alive.current=true;return()=>{alive.current=false
    if(recorder.current?.state==='recording')recorder.current.stop()
    stream.current?.getTracks().forEach(t=>t.stop())
  }},[])
  useEffect(()=>{if(!recording)return;const id=setInterval(()=>tick(Math.floor((Date.now()-started.current)/1000)),500);return()=>clearInterval(id)},[recording])
  async function start(){
-  wait(true);tell('')
+  if(transitioning.current||recorder.current?.state==='recording')return
+  transitioning.current=true;wait(true);tell('')
   try{
    const audio=await navigator.mediaDevices.getUserMedia({audio:true})
    if(!alive.current){audio.getTracks().forEach(t=>t.stop());return}
@@ -216,21 +218,26 @@ function Recordings({profile,save,program,enqueue}:PanelProps){
    recorder.current=rec
    rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
    rec.onstop=async()=>{
-    audio.getTracks().forEach(t=>t.stop());set(false)
-    if(!chunks.length){tell('Запись пуста');return}
+    audio.getTracks().forEach(t=>t.stop());stream.current=null;recorder.current=null
+    if(!chunks.length){if(alive.current)tell('Запись пуста');transitioning.current=false;if(alive.current){set(false);wait(false)}return}
     const blob=new Blob(chunks,{type:rec.mimeType})
-    try{await save({...fresh('audio'),blob,name,text:JSON.parse(localStorage.getItem('lecture-draft-'+profile)||'""')});tell('Аудио сохранено в разделе «Лекции»')}
-    catch{tell('Не удалось сохранить запись')}
+    try{await save({...fresh('audio'),blob,name,text:JSON.parse(localStorage.getItem('lecture-draft-'+profile)||'""')});if(alive.current)tell('Аудио сохранено в разделе «Лекции»')}
+    catch{if(alive.current)tell('Не удалось сохранить запись')}
+    finally{transitioning.current=false;if(alive.current){set(false);wait(false)}}
    }
    rec.onerror=()=>tell('Запись прервана')
    rec.start(3000);started.current=Date.now();tick(0);set(true)
   }catch{stream.current?.getTracks().forEach(t=>t.stop());tell('Микрофон недоступен. Проверьте разрешение или загрузите аудио.')}
-  finally{wait(false)}
+  finally{transitioning.current=false;if(alive.current)wait(false)}
+ }
+ function stop(){
+  const rec=recorder.current;if(transitioning.current||rec?.state!=='recording')return
+  transitioning.current=true;wait(true);rec.stop()
  }
  const timer=[Math.floor(duration/60),duration%60].map(n=>String(n).padStart(2,'0')).join(':')
  return <div className="wsCols">
   <div className="sheet"><small>{recording?'Идёт запись':'Микрофон'}</small><strong className="wsNumber">{timer}</strong>
-   <div className="stationTools"><button disabled={pending} className="primary" onClick={()=>recording?recorder.current?.stop():void start()}>{recording?'Остановить и сохранить':'Начать запись'}</button>
+   <div className="stationTools"><button disabled={pending} className="primary" onClick={()=>recording?stop():void start()}>{recording?'Остановить и сохранить':'Начать запись'}</button>
     <button disabled={recording} onClick={()=>program(1)}>Мои лекции</button></div>
    <p role="status">{msg}</p>
    <p>До остановки аудио хранится в памяти. Перед выходом сохраните запись.</p>

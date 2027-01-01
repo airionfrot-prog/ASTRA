@@ -1,4 +1,4 @@
-# ASTRID uses its own brand and Pixel Mini; the upstream module contains only decorative branding/whale.
+# ASTRID uses its own brand and FRID; the upstream module contains only decorative branding/whale.
 - id: ui-brand-official
   disabled: true
 - insert:

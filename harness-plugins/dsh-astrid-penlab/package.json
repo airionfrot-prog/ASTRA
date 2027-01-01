@@ -1,6 +1,6 @@
 {
   "name": "dsh-astrid-penlab",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "ASTRID Pen Lab: private paper-to-centerline handwriting studio and deterministic tools for paginated plotter notes",
   "private": true,
   "type": "commonjs",

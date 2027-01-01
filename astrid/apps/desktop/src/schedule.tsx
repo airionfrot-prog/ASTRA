@@ -11,8 +11,8 @@ type Props = {disabled:boolean, date:string, done:(date:string,message:string)=>
 type Command = 'create'|'move'|'skip'|'import'|'export'
 type Source = {key:string,label:string}
 async function rpc<T>(action:string,fields:Form={}):Promise<T>{
-  const r=await invoke<T&{error?:string}>('calendar',{request:{action,...fields}})
-  if(r.error) throw Error(r.error)
+  const r=await invoke<T&{error?:string;detail?:string}>('calendar',{request:{action,...fields}})
+  if(!r||typeof r!=='object')throw Error('Ядро не вернуло ответ'); if(r.error) throw Error(r.detail||r.error)
   return r
 }
 const headings={create:'Новое событие',move:'Перенести занятие',skip:'Исключить занятие',import:'Импорт ICS',export:'Экспорт ICS'}
