@@ -17,7 +17,7 @@ import org.json.*;
 
 public class Phone extends Activity {
   static volatile boolean front = false;
-  Stock db; PhoneVoice voice; PhoneDrill drill;
+  Stock db; PhoneVoice voice; PhoneDrill drill; PhoneRecords records;
   String tab = "Устройство";
   LinearLayout root, body;
   TextView rec, signal; ImageView face; String lastFace="",faceReceipt=""; long faceUntil=0; boolean micApproval=false;
@@ -76,7 +76,7 @@ public class Phone extends Activity {
     db = new Stock(this);
     if (Capture.current == null) db.recover();
     Capture.channels(this);
-    voice=new PhoneVoice(this);drill=new PhoneDrill(this);OrbitNotice.channels(this);
+    voice=new PhoneVoice(this);drill=new PhoneDrill(this);records=new PhoneRecords(this);OrbitNotice.channels(this);
     render();
   }
 
@@ -94,7 +94,7 @@ public class Phone extends Activity {
   }
 
   protected void onDestroy() {
-    if(voice!=null)voice.destroy();db.close();
+    if(voice!=null)voice.destroy();if(records!=null)records.destroy();db.close();
     super.onDestroy();
   }
 
@@ -174,6 +174,7 @@ public class Phone extends Activity {
           () -> edit("Мысль", s -> db.add("Note", s, "", null, 0, null, "local")));
       items("Note");
     } else if (tab.equals("Органайзер")) {
+      btn(body,"Выбранные записи ПК · ORBIT",()->records.open());
       btn(
           body,
           "Новое поручение",

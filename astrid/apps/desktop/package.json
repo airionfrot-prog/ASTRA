@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "desktop": "tauri build --no-bundle",
-    "prebuild": "node prepare-office-renderer.mjs"
+    "prebuild": "node prepare-office-renderer.mjs && node prepare-pdf-assets.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",

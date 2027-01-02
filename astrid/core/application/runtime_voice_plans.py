@@ -48,6 +48,7 @@ def mode(db,q):
     s=session(db,q.get('sessionId'))
     if s['private']:stop('private_model_session_denied')
     enabled=flag(q.get('enabled'));rid=txt(q.get('requestId'),256,True)
+    if enabled and s['dshHistory']['restricted']:stop('dsh_history_chat_only')
     if enabled and q.get('confirm')!='allow-reviewed-plan-drafts':stop('confirmation_required')
     i=s['id'];key='voice:plan-mode:'+h(rid);req={'id':i,'enabled':enabled};old=state(db,key)
     if old:

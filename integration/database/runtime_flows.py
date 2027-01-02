@@ -64,6 +64,8 @@ def privacy(db,q):
     if row[0]!=q.get('revision'):stop('conflict')
     from core.application.runtime_entities import seal_descendants
     seal_descendants(db,i)
+    from core.application.runtime_record_sync import forget as revoke_record_sync
+    revoke_record_sync(db,i)
     # Opaque deny marker has no material, contacts, titles or original contents.
     db.execute('INSERT OR IGNORE INTO rt_state VALUES(?,?)',('forgotten-source:'+i,'true'))
     # Preserve only an opaque asset identity deny marker, not the filename or
@@ -101,6 +103,7 @@ def privacy(db,q):
         for step in plan.get('steps',[]):step['args']={};step['state']='cancelled'
         db.execute('UPDATE rt_state SET v=? WHERE k=?',(enc(plan),key))
     db.execute("DELETE FROM rt_state WHERE k=? OR k LIKE ? OR k LIKE 'voice:share:%' AND json_extract(v,'$.id')=?",('voice:session:'+i,'voice:turn:'+i+':%',i))
+    db.execute("DELETE FROM rt_state WHERE k=? OR (k LIKE 'dsh-history:request:%' OR k LIKE 'dsh-history:clear:%') AND json_extract(v,'$.sessionId')=?",('dsh-history:binding:'+i,i))
     db.execute("UPDATE rt_state SET v=? WHERE k LIKE 'voice:begin:%' AND json_extract(v,'$.id')=?",(enc({'id':i,'forgotten':True}),i))
     for key,raw in db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'voice:turn:%' AND instr(v,?)>0",(i,)).fetchall():
         turn=json.loads(raw)

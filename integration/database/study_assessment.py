@@ -144,7 +144,46 @@ def validate(db,s):
             check_citation(db,q['citation'],q['phrase'])
         if len({compact(q['phrase']).casefold() for q in cs})!=len(cs):stop('assessment_duplicate_criteria')
         return {'valid':True,'mode':mode,'interpretationVerified':False}
+    if mode=='cloze':
+        if set(s)!={'mode','reference','citation'} or not isinstance(s.get('reference'),str) or not 1<=len(s['reference'])<=350:stop('assessment_spec_invalid')
+        check_citation(db,s['citation'],s['reference'])
+        if s['reference'] not in s['citation']['quote']:stop('assessment_reference_not_in_quote')
+        return {'valid':True,'mode':mode,'interpretationVerified':False}
+    if mode=='choice':
+        if set(s)!={'mode','options','correct','citation'}:stop('assessment_spec_invalid')
+        values=s['options'];correct=s['correct']
+        if not isinstance(values,list) or not 2<=len(values)<=8 or any(not isinstance(v,str) or not 1<=len(v)<=350 for v in values) or len({strict(v) for v in values})!=len(values) or type(correct)!=int or not 0<=correct<len(values):stop('assessment_spec_invalid')
+        check_citation(db,s['citation'],values[correct])
+        if values[correct] not in s['citation']['quote']:stop('assessment_reference_not_in_quote')
+        return {'valid':True,'mode':mode,'interpretationVerified':False,'distractorsOwnerAuthored':True}
+    if mode=='matching':
+        if set(s)!={'mode','pairs'} or not isinstance(s['pairs'],list) or not 2<=len(s['pairs'])<=8:stop('assessment_spec_invalid')
+        for pair in s['pairs']:
+            if not isinstance(pair,dict) or set(pair)!={'left','right','citation'} or any(not isinstance(pair.get(k),str) or not 1<=len(pair[k])<=350 for k in ('left','right')):stop('assessment_spec_invalid')
+            for k in ('left','right'):
+                check_citation(db,pair['citation'],pair[k])
+                if pair[k] not in pair['citation']['quote']:stop('assessment_reference_not_in_quote')
+        if any(len({strict(p[k]) for p in s['pairs']})!=len(s['pairs']) for k in ('left','right')):stop('assessment_duplicate_criteria')
+        return {'valid':True,'mode':mode,'interpretationVerified':False,'pairsOwnerReviewed':True}
     stop('assessment_mode_invalid')
+def strict(s):
+    if not isinstance(s,str) or len(s)>4000:raise Unsupported('text_limit')
+    return ' '.join(unicodedata.normalize('NFC',s).casefold().split())
+
+def exact_result(s,answer):
+    if s['mode']=='cloze':
+        ok=strict(s['reference'])==strict(answer)
+        return {'status':'equivalent' if ok else 'different','reason':'literal_normalized_reference','semanticAccuracyVerified':False}
+    if s['mode']=='choice':
+        if answer not in [str(i) for i in range(len(s['options']))]:stop('assessment_answer_invalid')
+        ok=int(answer)==s['correct']
+        return {'status':'equivalent' if ok else 'different','reason':'owner_reviewed_choice','semanticAccuracyVerified':False}
+    import json
+    try:a=json.loads(answer)
+    except ValueError:stop('assessment_answer_invalid')
+    if not isinstance(a,list) or len(a)!=len(s['pairs']) or any(not isinstance(v,str) or not v for v in a):stop('assessment_answer_invalid')
+    correct=[strict(v)==strict(x['right']) for v,x in zip(a,s['pairs'])]
+    return {'status':'equivalent' if all(correct) else 'different','reason':'owner_reviewed_matching','items':correct,'points':sum(correct),'maximum':len(correct),'semanticAccuracyVerified':False}
 def coverage(text,criteria):
     text=norm(text)
     # exact contiguous normalized phrase only, no semantic grade claims.
@@ -164,14 +203,16 @@ def handle(db,folder,q):
     s=question['meta'].get('assessment');validate(db,s)
     answer=q.get('answer')
     if not isinstance(answer,str) or not answer.strip() or len(answer)>4000:stop('assessment_answer_invalid')
-    if s['mode']=='formula':
+    if s['mode'] in ('cloze','choice','matching'):
+        result=exact_result(s,answer)
+    elif s['mode']=='formula':
         result=compare(s['reference'],answer,s['variables'],s.get('unit',''),q.get('unit',''))
     else:
         try:result=coverage(answer,s['criteria'])
         except Unsupported:stop('assessment_answer_invalid')
     if a=='evaluate':return {**result,'sourceVerified':True,'officialGrade':False}
     if q.get('confirm')!='save-local-reviewed-assessment':stop('confirmation_required')
-    if s['mode']=='formula':
+    if s['mode'] in ('formula','cloze','choice','matching'):
         if result['status']=='inconclusive':stop('manual_review_required')
         ok=result['status']=='equivalent';quality='known' if ok else 'again';meta={'assessmentResult':result}
     else:
@@ -184,5 +225,5 @@ def handle(db,folder,q):
         at=datetime.fromisoformat(q.get('at','').replace('Z','+00:00'))
         if at.tzinfo is None or abs((datetime.now(timezone.utc)-at).total_seconds())>86400:raise ValueError
     except (ValueError,TypeError,AttributeError):stop('assessment_review_time_invalid')
-    meta.update(subjectId=question['meta'].get('subjectId'),sourceId=question['id'],evidenceSourceIds=list(dict.fromkeys([s['citation']['sourceId']] if s['mode']=='formula' else [c['citation']['sourceId'] for c in s['criteria']])),questionId=question['id'],questionRevision=question['revision'],quality=quality,mode=s['mode'],interval=3 if quality=='known' else 1,due=(at+timedelta(days=3 if quality=='known' else 1)).isoformat(),sourceVerified=True,officialGrade=False)
+    meta.update(subjectId=question['meta'].get('subjectId'),sourceId=question['id'],evidenceSourceIds=list(dict.fromkeys([s['citation']['sourceId']] if s['mode'] in ('formula','cloze','choice') else [c['citation']['sourceId'] for c in (s['pairs'] if s['mode']=='matching' else s['criteria'])])),questionId=question['id'],questionRevision=question['revision'],quality=quality,mode=s['mode'],interval=3 if quality=='known' else 1,due=(at+timedelta(days=3 if quality=='known' else 1)).isoformat(),sourceVerified=True,officialGrade=False)
     return runtime(db,folder,{'op':'runtime','action':'entity.save','requestId':q.get('requestId'),'entity':{'kind':'Review','title':'Проверяемое упражнение: '+question['title'][:230],'body':answer,'private':question['private'],'meta':meta}})

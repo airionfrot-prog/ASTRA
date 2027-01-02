@@ -13,10 +13,15 @@ from core.application.runtime_entities import RuntimeProblem
 CHUNK=768*1024;MAX=128*1024*1024; TOTAL=256*1024*1024
 MIMES={'audio/mp4','audio/mpeg','audio/wav','audio/webm','image/png','image/jpeg','image/webp'}
 class Relay:
-    def __init__(self,folder,tmp,token,lifetime=1200,share=None,conversation=None,voice_only=False):
+    def __init__(self,folder,tmp,token,lifetime=1200,share=None,conversation=None,voice_only=False,records_grant=None,records_only=False):
         self.folder=Path(folder);self.tmp=Path(tmp);self.token=token;self.end=time.monotonic()+lifetime
         self.staged={};self.total=0;self.share=None;self.incremental_plans={}
         self.conversation=str(UUID(conversation)) if conversation else None;self.voice_only=voice_only
+        self.records_grant=str(UUID(records_grant)) if records_grant else None;self.records_only=records_only
+        if bool(self.records_grant)!=bool(records_only) or records_only and (voice_only or conversation or share):raise ValueError('records-only requires one selected grant and no other scope')
+        if self.records_grant:
+            from core.application.runtime_record_sync import grant
+            with profile(self.folder) as db:grant(db,self.records_grant)
         if voice_only and (not self.conversation or share):raise ValueError('voice-only requires one shared conversation and no file')
         if self.conversation:
             from core.application.runtime_conversation import session
@@ -46,6 +51,14 @@ class Relay:
         if not self.conversation:raise ValueError('no conversation published')
         from core.application.runtime_conversation import remote_runs
         with profile(self.folder) as db:return remote_runs(db,self.conversation,request)
+    def records(self,request=None):
+        self.check_time()
+        if not self.records_only or not self.records_grant:raise ValueError('record sync scope denied')
+        from core.application.runtime_record_sync import remote_state,submit
+        with profile(self.folder) as db:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                return remote_state(db,self.records_grant) if request is None else submit(db,self.records_grant,request)
     def check_time(self):
         if time.monotonic()>self.end:raise ValueError('session expired')
     def put(self,digest,mime,size,stream):
@@ -148,6 +161,11 @@ def handler(relay):
             return True
         def do_GET(self):
             if not self.auth():return
+            if relay.records_only:
+                if self.path!='/v1/records':return self.reply(403,{'error':'scope_denied'})
+                try:return self.reply(200,relay.records())
+                except (RuntimeProblem,ValueError):return self.reply(403,{'error':'record_sync_grant_unavailable'})
+                except (OSError,RuntimeError):return self.reply(503,{'error':'storage_unavailable'})
             if self.path=='/v1/conversation/runs':
                 try:return self.reply(200,relay.runs())
                 except (RuntimeProblem,ValueError):return self.reply(403,{'error':'conversation_not_shared'})
@@ -166,6 +184,11 @@ def handler(relay):
             try:
                 if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length') or [])!=1:raise ValueError('length required')
                 n=int(self.headers['Content-Length'])
+                if relay.records_only:
+                    if self.path!='/v1/records/propose':return self.reply(403,{'error':'scope_denied'})
+                    if not 0<n<=32000 or self.headers.get_content_type()!='application/json':return self.reply(400,{'error':'record_sync_invalid_proposal'})
+                    try:return self.reply(200,relay.records(json.loads(self.rfile.read(n))))
+                    except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(409,{'error':'record_sync_review_required'})
                 if self.path=='/v1/conversation/run':
                     if not 0<n<=4000 or self.headers.get_content_type()!='application/json':return self.reply(400,{'error':'run_not_accepted'})
                     try:return self.reply(200,relay.runs(json.loads(self.rfile.read(n))))
@@ -195,16 +218,16 @@ def handler(relay):
             except (OSError,RuntimeError):return self.reply(503,{'error':'storage_unavailable'})
     return Inbox
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',required=True,type=Path);p.add_argument('--cert',required=True);p.add_argument('--key',required=True);p.add_argument('--bind',default='127.0.0.1');p.add_argument('--port',type=int,default=9448);p.add_argument('--share',type=Path,help='One file specifically chosen by the owner for downloading by the paired phone');p.add_argument('--conversation',help='Only one explicit owner-shared voice session UUID');p.add_argument('--voice-only',action='store_true',help='Do not authorize recording uploads or file downloads');a=p.parse_args(argv)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',required=True,type=Path);p.add_argument('--cert',required=True);p.add_argument('--key',required=True);p.add_argument('--bind',default='127.0.0.1');p.add_argument('--port',type=int,default=9448);p.add_argument('--share',type=Path,help='One file specifically chosen by the owner for downloading by the paired phone');p.add_argument('--conversation',help='Only one explicit owner-shared voice session UUID');p.add_argument('--voice-only',action='store_true',help='Do not authorize recording uploads or file downloads');p.add_argument('--records-grant',help='Explicit owner-approved selected record grant UUID');p.add_argument('--records-only',action='store_true',help='Only selected record snapshots and owner-review candidates, no media/voice/files');a=p.parse_args(argv)
     ip=ipaddress.ip_address(a.bind)
     if ip.version!=4 or ip.is_unspecified or not (ip.is_loopback or ip in ipaddress.ip_network('10.0.0.0/8') or ip in ipaddress.ip_network('172.16.0.0/12') or ip in ipaddress.ip_network('192.168.0.0/16') or ip in ipaddress.ip_network('100.64.0.0/10')):p.error('choose an explicit loopback, LAN or tailnet interface; not a public IP')
     if not a.profile.is_dir():p.error('existing profile directory required')
     with tempfile.TemporaryDirectory(prefix='astrid-orbit-') as tmp:
-        token=secrets.token_urlsafe(32);r=Relay(a.profile,tmp,token,share=a.share,conversation=a.conversation,voice_only=a.voice_only)
+        token=secrets.token_urlsafe(32);r=Relay(a.profile,tmp,token,share=a.share,conversation=a.conversation,voice_only=a.voice_only,records_grant=a.records_grant,records_only=a.records_only)
         context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.minimum_version=ssl.TLSVersion.TLSv1_2;context.load_cert_chain(a.cert,a.key)
         with HTTPServer((a.bind,a.port),handler(r)) as srv:
             srv.socket=context.wrap_socket(srv.socket,server_side=True);srv.timeout=1
             if not sys.stdout.isatty():p.error('print the short-lived pairing secret only in your interactive terminal')
-            print('Сеанс одного профиля ASTRID на 20 минут.'+(' Только выбранный голосовой диалог.' if a.voice_only else ' Связанный телефон вправе загрузить записи.')+(' Доступен вручную выбранный файл.' if a.share else ' Никакие файлы ПК не выдаются.')+(' Доступен только один выбранный диалог.' if a.conversation else ''));print('Код сопряжения:',token,flush=True)
+            print('Сеанс одного профиля ASTRID на 20 минут.'+(' Только выбранные записи и предложения правок.' if a.records_only else ' Только выбранный голосовой диалог.' if a.voice_only else ' Связанный телефон вправе загрузить записи.')+(' Доступен вручную выбранный файл.' if a.share else ' Никакие файлы ПК не выдаются.')+(' Доступен только один выбранный диалог.' if a.conversation else ''));print('Код сопряжения:',token,flush=True)
             while time.monotonic()<r.end:srv.handle_request()
 if __name__=='__main__':main()

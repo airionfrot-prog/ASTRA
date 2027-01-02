@@ -18,6 +18,31 @@ class RelayProtocol(TestCase):
     c=http.client.HTTPSConnection('localhost',self.srv.server_port,context=self.ca,timeout=12);hdr={'Authorization':'Bearer '+(self.key if token is None else token),'Content-Type':mime}
     if origin:hdr['Origin']='https://example.invalid'
     c.request(method,path,body,headers=hdr);resp=c.getresponse();data=resp.read();c.close();return resp.status,data
+ def test_selected_record_two_way_review(self):
+    from core.application.runtime import handle
+    from core.application.runtime_entities import native
+    from core.application import runtime_record_sync as rs
+    def call(db,a,**kw):return handle(db,self.folder,dict(action=a,requestId=str(uuid.uuid4()),**kw))
+    with profile(self.folder) as db:
+        x=call(db,'entity.save',entity={'kind':'Note','title':'Shared fixture','body':'Original'})['entity'];call(db,'entity.save',entity={'kind':'Note','title':'UNSELECTED FIXTURE SECRET','private':True})
+        sel=call(db,'record.sync.preview',items=[{'kind':'native','id':x['id']}])['items'][0]
+        grant=call(db,'record.sync.share',items=[{k:sel[k] for k in ('kind','id','revision','digest')}],confirm='share-selected-records-for-review')['grantId']
+    # The HTTP handler closes over this relay's scope, not caller-provided IDs.
+    with self.assertRaises(ValueError):Relay(self.folder,self.r.tmp,self.key,share=self.original_share,records_grant=grant,records_only=True)
+    self.r.share=None;self.r.records_only=True;self.r.records_grant=grant
+    status,data=self.request('/v1/records',None,method='GET');self.assertEqual(status,200,data);self.assertNotIn(b'UNSELECTED',data);item=json.loads(data)['items'][0]
+    self.assertEqual(self.request('/v1/records',None,method='GET',origin=True)[0],403);self.assertEqual(self.request('/v1/records',None,method='GET',token='invalid')[0],403)
+    for path in ('/v1/conversation','/v1/shared','/v1/conversation/runs'):self.assertEqual(self.request(path,None,method='GET')[0],403)
+    self.assertEqual(self.request('/v1/blob/'+'a'*64,b'bad','audio/wav')[0],403)
+    q={'requestId':str(uuid.uuid4()),'kind':item['kind'],'id':item['id'],'baseRevision':item['revision'],'baseDigest':item['digest'],'fields':{'body':'Remote reviewed'}}
+    post=lambda p:self.request('/v1/records/propose',json.dumps(p).encode())
+    self.assertEqual(post({**q,'id':str(uuid.uuid4())})[0],409);status,data=post(q);self.assertEqual(status,200,data);receipt=json.loads(data);self.assertEqual(json.loads(post(q)[1]),receipt)
+    self.assertEqual(self.request('/v1/records/review',json.dumps(q).encode())[0],403)
+    with profile(self.folder) as db:
+        self.assertEqual(native(db,x['id'])['body'],'Original');call(db,'record.sync.review',grantId=grant,proposalId=receipt['proposalId'],digest=receipt['digest'],decision='accept',confirm='review-selected-record-change')
+    latest=json.loads(self.request('/v1/records',None,method='GET')[1]);self.assertEqual(latest['items'][0]['fields']['body'],'Remote reviewed');self.assertEqual(latest['proposals'][0]['status'],'accepted')
+    with profile(self.folder) as db:call(db,'record.sync.revoke',grantId=grant,confirm='revoke-selected-records')
+    self.assertEqual(self.request('/v1/records',None,method='GET')[0],403)
  def test_transfer(self):
     buf=io.BytesIO()
     with wave.open(buf,'wb') as w:w.setparams((1,2,16000,1,'NONE',''));w.writeframes(b'\x11\x01'*48000)

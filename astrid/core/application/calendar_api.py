@@ -4,6 +4,7 @@ Imported occurrences remain authoritative; personal event edits preserve occurre
 identities. Tasks are projections of the existing Organizer stream, not copies.
 """
 import json
+from contextlib import nullcontext
 from datetime import datetime, date, time, timedelta, UTC
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -181,7 +182,7 @@ def update_definition(db,old,values=None):
          spec['seq'],datetime.now(UTC).isoformat(),uid))
 
 
-def mutate_event(db,req,action):
+def mutate_event(db,req,action,transaction=True):
     if action=='event_create':
         req_fields(req,{'fields'})
         fields=checked_fields(req,EVENT_FIELDS)
@@ -194,8 +195,9 @@ def mutate_event(db,req,action):
     else:
         req_fields(req,{'id','revision'})
         revision=request_revision(req);ident=req['id']
-    with db:
-        db.execute('BEGIN IMMEDIATE')
+    with (db if transaction else nullcontext()):
+        if transaction:db.execute('BEGIN IMMEDIATE')
+        elif not db.in_transaction:raise RuntimeError('transaction_required')
         old=find_event(db,ident)
         stamp=datetime.now(UTC).isoformat()
         if action=='event_create':
@@ -271,7 +273,7 @@ def find_task(db,ident):
     return db.execute(TASK_SQL+' AND object_id=?',(ident,)).fetchone()
 
 
-def mutate_task(db,req,action):
+def mutate_task(db,req,action,transaction=True):
     if action=='task_create':
         req_fields(req,{'fields'})
         fields=checked_fields(req,TASK_FIELDS)
@@ -306,7 +308,7 @@ def mutate_task(db,req,action):
             row=normalize_task(fields,json.loads(old[5]))
             records=[row if r['id']==ident else r for r in records]
     try:
-        sync(db,{'organizer':dict(rev=snap['rev'],data=records)})
+        sync(db,{'organizer':dict(rev=snap['rev'],data=records)},transaction=transaction)
     except ValueError as exc:
         if str(exc)=='conflict':
             raise CalendarError('Задачи уже изменились. Обновите календарь.','conflict') from exc

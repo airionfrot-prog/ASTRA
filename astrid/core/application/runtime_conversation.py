@@ -8,6 +8,7 @@ import hashlib,json,secrets
 from core.application.runtime_entities import stop,txt,flag,enc,now,save,native,sensitive,integer,event
 from core.application.runtime_models import routes
 from core.application import runtime_context_windows as windows
+from core.application import runtime_dsh_history as dsh
 MAX_SESSIONS=200
 MAX_TURNS=500
 MAX_TEXT=12000
@@ -26,8 +27,8 @@ def session(db,i,remote=False):
     i=uuid(i);e=native(db,i,True);s=state(db,'voice:session:'+i)
     if not e or e['kind']!='Conversation' or not s:stop('session_not_found')
     private=sensitive(db,i)
-    if remote and (private or not s['shared']):stop('session_not_shared')
-    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'],planMode=bool(s.get('planMode',False) and not private),remoteRunControl=bool(s.get('remoteRunControl',False) and s['shared'] and not private),context={k:v for k,v in windows.summary(db,i).items() if k in ('bound','available','shareWithCompanion')})
+    if remote and (private or not s['shared'] or s.get('dshHistoryRestricted')):stop('session_not_shared')
+    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private and not s.get('dshHistoryRestricted')),private=private,created=e['created'],planMode=bool(s.get('planMode',False) and not private),remoteRunControl=bool(s.get('remoteRunControl',False) and s['shared'] and not private),context={k:v for k,v in windows.summary(db,i).items() if k in ('bound','available','shareWithCompanion')},dshHistory=dsh.summary(db,i,s) if not remote and not private else {'bound':False,'restricted':False})
 def begin(db,q):
     rid=txt(q.get('requestId'),256,True);key='voice:begin:'+hashlib.sha256(rid.encode()).hexdigest()
     title=txt(q.get('title'),200,True);provider=txt(q.get('provider'),100,True);cap=q.get('capability','chat')
@@ -56,8 +57,14 @@ def visible_context(db,t,remote=False):
         b=windows.bound(db,t['sessionId'],t['contextDigest'],mobile=remote or t['source']=='mobile')
         return bool(b)
     except ValueError:return False
+def dsh_visible(db,t):
+    if not t.get('dshHistoryDigest'):return True
+    try:return bool(dsh.selected(db,session(db,t['sessionId']),t))
+    except ValueError:return False
 def public_turn(t,db=None,remote=False):
     result={k:v for k,v in t.items() if k not in ('lease','leaseUntil','retryAt','sessionId','source','contextRefs','contextDigest')}
+    if t.get('dshHistoryDigest'):
+        result['dshHistoryAvailable']=bool(db is not None and dsh_visible(db,t))
     if t.get('contextDigest') or t.get('forgotten'):
         result['contextAvailable']=bool(db is not None and visible_context(db,t,remote))
         if remote and not result['contextAvailable']:
@@ -70,12 +77,17 @@ def submit(db,q,remote=False):
     s=session(db,q.get('sessionId'),remote);i=s['id']
     if s['private']:stop('private_model_session_denied')
     turn_id=uuid(q.get('clientTurnId'));text=txt(q.get('text'),MAX_TEXT,True);use=flag(q.get('useContext',False));intent=q.get('intent','chat')
+    use_dsh=flag(q.get('useDshHistory',False));dsh_digest=q.get('dshHistoryDigest')
+    if use_dsh:
+        if remote or s['shared'] or not s['localOnly'] or not s['dshHistory']['bound'] or dsh_digest!=s['dshHistory']['digest']:stop('dsh_history_local_owner_only')
+    elif dsh_digest is not None:stop('invalid_dsh_history')
     if intent not in ('chat','plan'):stop('invalid_intent')
+    if intent=='plan' and s['dshHistory']['restricted']:stop('dsh_history_chat_only')
     if intent=='plan' and not s['planMode']:stop('plan_mode_disabled')
     key='voice:turn:'+i+':'+turn_id;old=state(db,key)
     if old:
         if old.get('forgotten'):stop('source_forgotten')
-        if old['text']!=text or bool(old.get('contextDigest'))!=use or old.get('intent','chat')!=intent:stop('request_conflict')
+        if old['text']!=text or bool(old.get('contextDigest'))!=use or old.get('intent','chat')!=intent or old.get('dshHistoryDigest')!=dsh_digest:stop('request_conflict')
         return {'turn':public_turn(old,db,remote)}
     existing=turn_rows(db,i)
     if len(existing)>=MAX_TURNS:stop('turn_limit')
@@ -83,6 +95,7 @@ def submit(db,q,remote=False):
     b=windows.bound(db,i,mobile=remote) if use else None
     stamp=now();sequence=max((t.get('sequence',0) for _,t in existing),default=0)+1;t=dict(sequence=sequence,id=turn_id,clientTurnId=turn_id,sessionId=i,text=text,intent=intent,status='queued',created=stamp,updated=stamp,source='mobile' if remote else 'owner')
     if b:t.update(contextDigest=b['digest'],contextRefs=b['context']['refs'],usedContext=True)
+    if use_dsh:t.update(dshHistoryDigest=dsh_digest,usedDshHistory=True)
     put(db,key,t);event(db,'voice.turn.queued',i);return {'turn':public_turn(t,db,remote)}
 def list_turns(db,s,limit=20,remote=False):
     values=[];total=0
@@ -96,6 +109,7 @@ def revoke(db,i,all_turns=False):
     cfg=state(db,'voice:session:'+i)
     if not cfg:return
     cfg['shared']=False;cfg['remoteRunControl']=False;put(db,'voice:session:'+i,cfg);windows.revoke_context(db,i,all_turns)
+    if all_turns:dsh.revoke(db,i)
     for key,t in turn_rows(db,i):
         if (all_turns or t['source']=='mobile') and t['status'] in ('queued','running'):
             fail(db,key,t,'session_unavailable' if all_turns else 'sharing_revoked')
@@ -110,6 +124,7 @@ def share(db,q):
         # session. Return its current state, not the historical grant.
         return {'session':session(db,i)}
     if want and s['private']:stop('private_model_session_denied')
+    if want and s['dshHistory']['restricted']:stop('dsh_history_local_owner_only')
     put(db,key,{'id':i,'shared':want})
     cfg=state(db,'voice:session:'+i);cfg['shared']=want;put(db,'voice:session:'+i,cfg)
     # Revoke any previously scheduled mobile turn; no implicit reshare.
@@ -185,6 +200,7 @@ def owner(db,q):
         if s['private']:stop('private_model_session_denied')
         return {'context':windows.bind(db,s['id'],q),'session':session(db,s['id'])}
     s=session(db,q.get('sessionId'))
+    if a in ('voice.session.dshHistory.get','voice.session.dshHistory.clear'):return dsh.owner(db,s,q)
     if a=='voice.turn.cancel':return cancel_turn(db,s,q)
     if a=='voice.run.list':return {'items':scoped_plans(db,s)}
     if a=='voice.run.control':return control_plan(db,s,q)
@@ -219,6 +235,7 @@ def fail(db,k,t,error):
     t.update(status='error',error=error,updated=now());put(db,k,t)
 def worker(db,q):
     a=q['action']
+    if a=='voice.worker.dshHistory.bind':return dsh.bind(db,q)
     if a=='voice.worker.claim':
         instant=datetime.now(timezone.utc);iso=instant.isoformat(timespec='milliseconds');rows=db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'voice:turn:%' AND json_extract(v,'$.status') IN ('queued','running') ORDER BY json_extract(v,'$.created'),json_extract(v,'$.sequence'),k LIMIT 1000").fetchall()
         running=set();ready=[]
@@ -226,6 +243,7 @@ def worker(db,q):
             t=json.loads(raw);i=t['sessionId']
             if blocked(db,t):fail(db,k,t,'session_unavailable');continue
             if t.get('contextDigest') and not visible_context(db,t):fail(db,k,t,'context_stale');continue
+            if not dsh_visible(db,t):fail(db,k,t,'dsh_history_revoked');continue
             if t['status']=='running':
                 if t.get('leaseUntil','')<=iso:fail(db,k,t,'outcome_unknown')
                 else:running.add(i)
@@ -236,7 +254,7 @@ def worker(db,q):
             s=session(db,i);history=[];size=0
             # Only earlier completed turns in this explicit conversation.
             for _,p in reversed(turn_rows(db,i)):
-                if p['status']!='completed' or p['sequence']>=t['sequence'] or not visible_context(db,p):continue
+                if p['status']!='completed' or p['sequence']>=t['sequence'] or not visible_context(db,p) or p.get('dshHistoryDigest'):continue
                 pair=dict(user=p['text'],assistant=p['answer']);length=len(enc(pair))
                 if size+length>9000 or len(history)>=8:break
                 size+=length;history.append(pair)
@@ -244,12 +262,13 @@ def worker(db,q):
             t.update(status='running',lease=lease,leaseUntil=(instant+timedelta(seconds=LEASE_SECONDS)).isoformat(timespec='milliseconds'),updated=now())
             put(db,k,t);b=turn_context(db,t)
             from core.application.runtime_voice_plans import catalog
-            return dict(claim={'session':s,'turn':public_turn(t,db),'history':list(reversed(history)),'lease':lease,'context':b['context'] if b else None,'planTools':catalog(db) if t.get('intent')=='plan' else []})
+            return dict(claim={'session':s,'turn':public_turn(t,db),'history':list(reversed(history)),'lease':lease,'context':b['context'] if b else None,'dshHistory':dsh.selected(db,s,t),'planTools':catalog(db) if t.get('intent')=='plan' else []})
         return {'claim':None}
     i=uuid(q.get('sessionId'));tid=uuid(q.get('turnId'));k='voice:turn:'+i+':'+tid;t=state(db,k)
     if not t or t['status']!='running' or not secrets.compare_digest(t.get('lease',''),txt(q.get('lease'),80,True)):stop('stale_claim')
     if blocked(db,t):fail(db,k,t,'session_unavailable');return {'applied':False}
     if t.get('contextDigest') and not visible_context(db,t):fail(db,k,t,'context_stale');return {'applied':False}
+    if not dsh_visible(db,t):fail(db,k,t,'dsh_history_revoked');return {'applied':False}
     if a=='voice.worker.allow':return {'applied':True}
     if a!='voice.worker.finish':stop('unknown_action')
     status=q.get('status')

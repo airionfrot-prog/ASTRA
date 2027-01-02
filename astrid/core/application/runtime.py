@@ -25,8 +25,8 @@ TOOLS={
  'plotter.start':('critical',['id'],'physical-plotter'), 'course.import':('prepare',['courseId','materials'],'local'),
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
-READS={'office.file.inspect','office.file.status','office.file.previewEdit','study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
-WRITES={'office.file.share','model.monitor.configure','model.monitor.check','model.monitor.read','recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
+READS={'office.file.inspect','office.file.status','office.file.previewEdit','study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','plan.preview','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
+WRITES={'office.file.share','model.monitor.configure','model.monitor.check','model.monitor.read','recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','plan.revise','plan.retry','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
     from core.application.runtime_policy import denied
@@ -104,8 +104,9 @@ def resolve(db,q):
         if args!=p['args'] or telegram_intent(db,args)!=args.get('approvedIntent'):stop('approval_stale')
     if rid and runget(db,rid)['state']!='waiting_approval':stop('conflict')
     if rid and decision=='accept':
-        from core.application.runtime_plan import parent_scope_valid
-        if not parent_scope_valid(db,runget(db,rid)['parent']):stop('source_context_changed')
+        from core.application.runtime_plan import parent_gate
+        gate=parent_gate(db,runget(db,rid)['parent'])
+        if gate!='ready':stop(gate)
     db.execute('UPDATE rt_proposal SET args=?,status=?,revision=revision+1 WHERE id=?',(enc(args),'accepted' if decision=='accept' else 'rejected',p['id']))
     if decision=='accept' and not rid:
         rid=enqueue(db,p['tool'],args,{},approved=True)['id'];db.execute('UPDATE rt_proposal SET run=? WHERE id=?',(rid,p['id']))
@@ -172,7 +173,7 @@ def perform(db,folder,tool,a,run_id=None):
         return hybrid(db,a,search(db,a))
     if tool in ('calendar.find_events','organizer.tomorrow','calendar.create_event'):
         from core.application.calendar_api import handle as ch
-        if tool=='calendar.create_event':return ch(db,folder,dict(op='calendar',action='event_create',fields={k:v for k,v in a.items() if k in ('title','start','end','timezone','location','description','allDay')}))
+        if tool=='calendar.create_event':return ch(db,folder,dict(op='calendar',action='event_create',request_id=run_id,fields={k:v for k,v in a.items() if k in ('title','start','end','timezone','location','description','allDay')}))
         result=ch(db,folder,dict(op='calendar',action='range',**{k:a[k] for k in ('start','end','timezone')}))
         from core.application.runtime_entities import sensitive
         result['tasks']=[t for t in result['tasks'] if not sensitive(db,t['id'])]
@@ -233,15 +234,25 @@ def tick(db,folder):
     # effects and state commit atomically except legacy services that commit internally.
     # Before invoking a service that can commit itself, mark and commit 'running'.
     # Crash recovery puts those runs in error/needs_review rather than re-applying.
-    from core.application.runtime_plan import advance
+    from core.application.runtime_plan import advance,parent_gate
+    if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
     advanced=advance(db)
+    from core.application.runtime_record_sync import cleanup as record_sync_cleanup
+    record_sync_cleanup(db)
     from core.application.runtime_study_series import evaluate as study_evaluate
     from core.application.runtime_suggestions import evaluate as notification_evaluate
-    sch=study_evaluate(db);notice=notification_evaluate(db)
+    from core.application.runtime_study_auto import evaluate as draft_evaluate
+    sch=study_evaluate(db);notice=notification_evaluate(db);study_draft=draft_evaluate(db)
     nowt=now()
     recovering=db.execute("SELECT id,tool FROM rt_run WHERE state IN ('context','planning','running','checking')").fetchall()
     for i,tool in recovering:
-        if TOOLS[tool][0] in ('read','prepare'):step(db,i,'queued')
+        if TOOLS[tool][0] in ('read','prepare'):
+            gate=parent_gate(db,runget(db,i)['parent'])
+            if gate=='ready':step(db,i,'queued')
+            elif gate=='plan_paused':step(db,i,'paused')
+            elif gate=='plan_cancelled':step(db,i,'cancelled')
+            else:
+                db.execute('UPDATE rt_run SET error=? WHERE id=?',(gate,i));step(db,i,'error')
         else:
             db.execute("UPDATE rt_run SET state='error',error='mutation_status_unknown',updated=? WHERE id=?",(nowt,i));event(db,'agent.run.error',i,{'error':'mutation_status_unknown'})
     row=db.execute("SELECT id,tool,args FROM rt_run WHERE state='queued' AND due<=? ORDER BY priority DESC,due,created LIMIT 1",(nowt,)).fetchone()
@@ -249,10 +260,10 @@ def tick(db,folder):
         from core.application.runtime_flows import evaluate
         job=evaluate(db,enqueue)
         monitor=None
-        if not (job or advanced or sch or notice):
+        if not (job or advanced or sch or notice or study_draft):
             from core.application.runtime_monitor import evaluate as monitor_evaluate
             monitor=monitor_evaluate(db)
-        return {'worked':bool(job or advanced or sch or notice or monitor),'scheduledId':job,'planId':advanced,'studySeries':sch,'notificationsCreated':notice,'modelMonitor':monitor}
+        return {'worked':bool(job or advanced or sch or notice or study_draft or monitor),'scheduledId':job,'planId':advanced,'studySeries':sch,'notificationsCreated':notice,'studyDraft':study_draft,'modelMonitor':monitor}
     i,tool,raw=row
     from core.application.runtime_resources import acquire,release
     ticket=None
@@ -267,8 +278,11 @@ def tick(db,folder):
     for s in ('context','planning','running'):step(db,i,s)
     db.execute('UPDATE rt_run SET attempts=attempts+1 WHERE id=?',(i,));db.commit()
     try:
-        from core.application.runtime_plan import parent_scope_valid
-        if not parent_scope_valid(db,runget(db,i)['parent']):stop('source_context_changed')
+        gate=parent_gate(db,runget(db,i)['parent'])
+        if gate in ('plan_paused','plan_cancelled'):
+            step(db,i,'paused' if gate=='plan_paused' else 'cancelled')
+            return {'worked':True,'run':runget(db,i)}
+        if gate!='ready':stop(gate)
         result=perform(db,folder,tool,json.loads(raw),run_id=i);enc(result)
         step(db,i,'checking')
         if not isinstance(result,(dict,list)):stop('invalid_result')
@@ -286,8 +300,10 @@ def control(db,q):
     elif c=='pause' and s=='queued':step(db,i,'paused')
     elif c=='resume' and s=='paused':step(db,i,'queued')
     elif c=='retry' and s=='error' and r['error']!='mutation_status_unknown':
-        from core.application.runtime_plan import parent_scope_valid
-        if not parent_scope_valid(db,r['parent']):stop('source_context_changed')
+        from core.application.runtime_plan import parent_gate,parent_plan
+        if parent_plan(db,r['parent']):stop('plan_retry_required')
+        gate=parent_gate(db,r['parent'])
+        if gate!='ready':stop(gate)
         tool,raw=db.execute('SELECT tool,args FROM rt_run WHERE id=?',(i,)).fetchone();return enqueue(db,tool,json.loads(raw),q,parent=i)
     else:stop('invalid_transition')
     return runget(db,i)
@@ -444,10 +460,13 @@ def run_request(db,folder,q,agent=False,internal=False):
         if a=='plan.enqueue':return {'plan':rp.create(db,q)}
         if a=='plan.get':
             p=rp.get(db,q.get('id'))
-            return {'plan':rp.model_describe(db,p) if agent else rp.describe(p)}
+            return {'plan':rp.model_describe(db,p) if agent else rp.describe(p,db)}
         if a=='plan.control':return {'plan':rp.control(db,q)}
+        if a=='plan.preview':return {'plan':rp.preview(db,q)}
+        if a=='plan.revise':return {'plan':rp.revise(db,q)}
+        if a=='plan.retry':return {'plan':rp.retry(db,q)}
         n=integer(q.get('limit',40),1,100)
-        return {'items':[rp.describe(json.loads(r[0])) for r in db.execute("SELECT v FROM rt_state WHERE k LIKE 'plan:%' ORDER BY json_extract(v,'$.created') DESC LIMIT ?",(n,))]}
+        return {'items':[rp.describe(json.loads(r[0]),db) for r in db.execute("SELECT v FROM rt_state WHERE k LIKE 'plan:%' ORDER BY json_extract(v,'$.created') DESC LIMIT ?",(n,))]}
     if a.startswith('permissions.'):
         from core.application.runtime_policy import list_rules,settings
         return list_rules(db) if a=='permissions.list' else settings(db,q,TOOLS)
@@ -487,6 +506,9 @@ def run_request(db,folder,q,agent=False,internal=False):
             db.execute('INSERT OR IGNORE INTO rt_link SELECT ?,b,kind FROM rt_link WHERE a=? AND b<>?',(j,i,j));db.execute('INSERT OR IGNORE INTO rt_link SELECT a,?,kind FROM rt_link WHERE b=? AND a<>?',(j,i,j))
         from core.application.runtime_entities import seal_descendants
         if a=='entity.delete':seal_descendants(db,i)
+        else:
+            from core.application.runtime_record_sync import forget as revoke_record_sync
+            revoke_record_sync(db,i)
         if d['kind']=='Conversation':
             from core.application.runtime_conversation import revoke
             revoke(db,i,all_turns=True)
@@ -542,6 +564,18 @@ def handle(db,folder,q,agent=False,internal=False):
     The scheduler is the only path to adapters that can commit independently.
     """
     q=obj(q,196608)
+    if isinstance(q.get('action'),str) and q['action'].startswith('record.sync.'):
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_record_sync import owner
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            return owner(db,q)
+    if isinstance(q.get('action'),str) and q['action'].startswith('study.auto.'):
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_study_auto import owner as local_study_draft
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            return local_study_draft(db,q)
     if isinstance(q.get('action'),str) and q['action'].startswith('context.window.'):
         if agent or internal:stop('permission_denied')
         from core.application.runtime_context_windows import owner

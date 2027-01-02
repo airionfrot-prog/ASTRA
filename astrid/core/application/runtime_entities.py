@@ -64,10 +64,13 @@ def inherited_privacy(db,m):
     many=m.get('evidenceSourceIds',[])
     return any(sensitive(db,i) for i in [m.get(k) for k in CONTENT_PARENT_FIELDS]+(many if isinstance(many,list) else []) if isinstance(i,str) and i)
 def seal_descendants(db,parent):
+    from core.application.runtime_record_sync import forget as revoke_record_sync
+    revoke_record_sync(db,parent)
     branches=' UNION '.join("SELECT e.id FROM rt_entity e JOIN descendants d ON json_extract(e.meta,'$."+k+"')=d.id" for k in CONTENT_PARENT_FIELDS)
     branches+=" UNION SELECT e.id FROM rt_entity e JOIN json_each(e.meta,'$.evidenceSourceIds') j JOIN descendants d ON j.value=d.id WHERE json_type(e.meta,'$.evidenceSourceIds')='array'"
     rows=db.execute("WITH RECURSIVE descendants(id) AS (SELECT ? UNION "+branches+") SELECT e.id FROM descendants d JOIN rt_entity e ON e.id=d.id WHERE e.id<>? AND NOT e.deleted AND NOT e.private",(parent,parent)).fetchall()
     for (i,) in rows:
+        revoke_record_sync(db,i)
         db.execute('UPDATE rt_entity SET private=1,revision=revision+1,updated=? WHERE id=?',(now(),i))
         db.execute('DELETE FROM rt_vec WHERE id=?',(i,));db.execute('DELETE FROM rt_fts WHERE id=?',(i,))
         d=native(db,i,True)

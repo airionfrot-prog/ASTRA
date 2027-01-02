@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from core.application.runtime_entities import stop, txt, integer, enc, now, save
 from core.adapters.storage import check
 from core.application.runtime_export import CHUNK, MAX
-NOT_TRANSFERRED=['OS vault credentials','model files and verification receipts','TDLib/account sessions','WebView local drafts and browser sessions','external files','native Office working copies and archives (save/export the reviewed version separately)','worker leases','active context and remote sharing','release monitor authorization (disabled; observed metadata retained)']
+NOT_TRANSFERRED=['OS vault credentials','model files and verification receipts','TDLib/account sessions','WebView local drafts and browser sessions','external files','native Office working copies and archives (save/export the reviewed version separately)','worker leases','active context, selected DSH history copies and remote sharing','release monitor authorization (disabled; observed metadata retained)']
 
 def sha(path):
     h=hashlib.sha256()
@@ -154,7 +154,8 @@ def disable_inherited(db):
         db.execute("UPDATE rt_state SET v=json_set(v,'$.state','cancelled','$.error','restored_pending_review') WHERE k LIKE 'plan:%' AND json_extract(v,'$.state') IN ('queued','running','paused')")
         db.execute("UPDATE rt_state SET v=json_set(v,'$.shared',json('false'),'$.planMode',json('false'),'$.remoteRunControl',json('false')) WHERE k LIKE 'voice:session:%'")
         db.execute("UPDATE rt_state SET v=json_remove(json_set(v,'$.status','error','$.error','restored_pending_review'),'$.lease','$.leaseUntil','$.retryAt') WHERE k LIKE 'voice:turn:%' AND json_extract(v,'$.status') IN ('queued','running')")
-        db.execute("DELETE FROM rt_state WHERE k LIKE 'model-assets:%' OR k LIKE 'context:%' OR k LIKE 'voice:context:%' OR k LIKE 'voice:share:%' OR k LIKE 'voice:plan-mode:%' OR k LIKE 'voice:run-grant:%' OR k LIKE 'voice:run-control:%' OR k LIKE 'credential:%' OR k LIKE 'study-series:%' OR k LIKE 'session-grant:%' OR k LIKE 'office-read-grant:%'")
+        db.execute("DELETE FROM rt_state WHERE k LIKE 'model-assets:%' OR k LIKE 'context:%' OR k LIKE 'voice:context:%' OR k LIKE 'voice:share:%' OR k LIKE 'voice:plan-mode:%' OR k LIKE 'voice:run-grant:%' OR k LIKE 'voice:run-control:%' OR k LIKE 'credential:%' OR k LIKE 'study-series:%' OR k LIKE 'study-auto:%' OR k LIKE 'session-grant:%' OR k LIKE 'office-read-grant:%'")
+        db.execute("DELETE FROM rt_state WHERE k LIKE 'dsh-history:%' OR k LIKE 'record-sync:%'")
         db.execute("DELETE FROM rt_state WHERE k='release-monitor:config'")
         db.execute("UPDATE rt_state SET v=json_set(v,'$.claim',NULL) WHERE k LIKE 'release-monitor:state:%' AND json_valid(v)")
         for service in ('moodle','telegram-bot'):

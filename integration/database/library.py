@@ -54,12 +54,14 @@ def index_record(db,oid,revision,payload,status):
                 db.execute('INSERT INTO astrid_passages VALUES(?,?,?,?)',(key,loc,str(title)+' '+meta,s))
     db.execute('INSERT OR REPLACE INTO astrid_index_state VALUES(?,?)',(oid,revision))
 
-def catch_up(db):
+def catch_up(db,transaction=True):
     rows=db.execute("""SELECT o.oid,o.revision,o.payload,o.status FROM astrid_objects o
         LEFT JOIN astrid_index_state i ON i.oid=o.oid
         WHERE o.stream NOT IN ('widgets','navigation') AND (i.revision IS NULL OR i.revision!=o.revision)""").fetchall()
     if rows:
-        with db:
+        from contextlib import nullcontext
+        with (db if transaction else nullcontext()):
+            if not transaction and not db.in_transaction:raise RuntimeError('transaction_required')
             for row in rows:index_record(db,*row)
 
 def folder_paths(db):
