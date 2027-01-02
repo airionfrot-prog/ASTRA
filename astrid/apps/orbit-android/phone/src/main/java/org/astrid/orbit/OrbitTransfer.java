@@ -6,6 +6,10 @@ import java.io.*;
 import java.net.*;
 import java.security.*;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
 
@@ -76,23 +80,34 @@ final class OrbitTransfer {
     return f;
   }
 
-  String upload(File file, String mime) throws Exception {
-    String hash = digest(file);
-    HttpsURLConnection c = connect("/v1/blob/" + hash, "POST");
+  String upload(File file, String mime, String expected) throws Exception {
+    // Freeze the selected exact bytes in a private temporary file before any
+    // network request. A concurrent change of the original fails the digest
+    // rather than transmitting different bytes under the approved plan.
+    File snapshot = File.createTempFile("astrid-transfer-", ".bin", file.getParentFile());
     try {
-      c.setDoOutput(true);
-      c.setFixedLengthStreamingMode(file.length());
-      c.setRequestProperty("Content-Type", mime);
-      try (InputStream in = new FileInputStream(file);
-          OutputStream out = c.getOutputStream()) {
+      try (InputStream in = new FileInputStream(file); OutputStream out = new FileOutputStream(snapshot)) {
         Phone.copy(in, out, 134217728);
       }
-      if (c.getResponseCode() != 200)
-        throw new IOException("Сервер отклонил файл: " + c.getResponseCode());
-      read(c.getInputStream(), 4096);
-      return hash;
+      String hash = digest(snapshot);
+      if (!hash.equals(expected)) throw new IOException("Исходный файл изменился до отправки");
+      HttpsURLConnection c = connect("/v1/blob/" + hash, "POST");
+      try {
+        c.setDoOutput(true);
+        c.setFixedLengthStreamingMode(snapshot.length());
+        c.setRequestProperty("Content-Type", mime);
+        try (InputStream in = new FileInputStream(snapshot); OutputStream out = c.getOutputStream()) {
+          Phone.copy(in, out, 134217728);
+        }
+        if (c.getResponseCode() != 200)
+          throw new IOException("Сервер отклонил файл: " + c.getResponseCode());
+        read(c.getInputStream(), 4096);
+        return hash;
+      } finally {
+        c.disconnect();
+      }
     } finally {
-      c.disconnect();
+      snapshot.delete();
     }
   }
 
@@ -102,7 +117,11 @@ final class OrbitTransfer {
     if (children.length() > 500)
       throw new IOException("За один перенос поддерживается до 500 отметок");
     File file = stored(ctx, rec.getString("file"));
-    String audio = upload(file, "audio/mp4");
+    String audio = digest(file);
+    Map<String, File> selected = new HashMap<>();
+    Map<String, String> mime = new HashMap<>();
+    selected.put(audio, file);
+    mime.put(audio, "audio/mp4");
     JSONArray marks = new JSONArray();
     for (int i = 0; i < children.length(); i++) {
       JSONObject row = children.getJSONObject(i), m = new JSONObject();
@@ -120,7 +139,12 @@ final class OrbitTransfer {
                 || type.equals("image/jpeg")
                 || type.equals("image/webp")))
           throw new IOException("Формат фотографии не поддержан. Оригиналы на телефоне сохранены.");
-        m.put("photo", upload(pic, type));
+        String photo = digest(pic);
+        if (mime.containsKey(photo) && !type.equals(mime.get(photo)))
+          throw new IOException("Несовпадение формата выбранного вложения");
+        selected.put(photo, pic);
+        mime.put(photo, type);
+        m.put("photo", photo);
       }
       marks.put(m);
     }
@@ -131,8 +155,42 @@ final class OrbitTransfer {
     manifest.put("durationMs", rec.getLong("ms"));
     manifest.put("recordedAt", rec.getLong("stamp"));
     manifest.put("marks", marks);
-    byte[] bytes = manifest.toString().getBytes("UTF-8");
-    HttpsURLConnection c = connect("/v1/recording", "POST");
+    // Send only the selected logical recording manifest first. The peer may
+    // reuse exact original hashes from this recording's own previous receipt,
+    // never request a path or a digest unrelated to the selected local files.
+    JSONObject plan = postJson("/v1/recording/plan", manifest);
+    String planId = plan.getString("planId");
+    String manifestDigest = plan.getString("manifestDigest");
+    if (!planId.matches("[A-Za-z0-9_-]{20,80}")
+        || !manifestDigest.matches("[0-9a-f]{64}")
+        || !plan.optBoolean("appendOnly", false))
+      throw new IOException("Некорректный план синхронизации");
+    JSONArray needed = plan.getJSONArray("missing");
+    if (needed.length() > selected.size()) throw new IOException("Некорректный список оригиналов");
+    Set<String> seen = new HashSet<>();
+    for (int i = 0; i < needed.length(); i++) {
+      String hash = needed.getString(i);
+      if (!seen.add(hash) || !selected.containsKey(hash))
+        throw new IOException("ПК запросил невыбранное вложение");
+    }
+    for (String hash : seen) {
+      String sent = upload(selected.get(hash), mime.get(hash), hash);
+      if (!hash.equals(sent)) throw new IOException("Исходный файл изменился до отправки");
+    }
+    JSONObject command = new JSONObject();
+    command.put("planId", planId);
+    command.put("manifestDigest", manifestDigest);
+    JSONObject receipt = postJson("/v1/recording/apply", command);
+    if (!audio.equals(receipt.getString("sha256"))
+        || receipt.getLong("size") != file.length()
+        || receipt.getInt("marks") != marks.length())
+      throw new IOException("Квитанция не совпадает с оригиналом");
+    return receipt;
+  }
+
+  private JSONObject postJson(String path, JSONObject data) throws Exception {
+    byte[] bytes = data.toString().getBytes("UTF-8");
+    HttpsURLConnection c = connect(path, "POST");
     try {
       c.setDoOutput(true);
       c.setFixedLengthStreamingMode(bytes.length);
@@ -140,14 +198,13 @@ final class OrbitTransfer {
       try (OutputStream out = c.getOutputStream()) {
         out.write(bytes);
       }
-      if (c.getResponseCode() != 200)
-        throw new IOException("Запись не подтверждена сервером: " + c.getResponseCode());
-      JSONObject r = new JSONObject(new String(read(c.getInputStream(), 4096), "UTF-8"));
-      if (!audio.equals(r.getString("sha256"))
-          || r.getLong("size") != file.length()
-          || r.getInt("marks") != marks.length())
-        throw new IOException("Квитанция не совпадает с оригиналом");
-      return r;
+      int status = c.getResponseCode();
+      if (status == 409)
+        throw new IOException("Версии записи различаются. Проверьте её в ASTRID на ПК; оригинал телефона не изменён.");
+      if (status == 404)
+        throw new IOException("ПК не поддерживает перенос изменений. Обновите ASTRID на ПК.");
+      if (status != 200) throw new IOException("Перенос не подтверждён сервером: " + status);
+      return new JSONObject(new String(read(c.getInputStream(), 65536), "UTF-8"));
     } finally {
       c.disconnect();
     }

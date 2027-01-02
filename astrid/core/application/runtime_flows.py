@@ -80,10 +80,21 @@ def privacy(db,q):
     db.execute('DELETE FROM rt_event WHERE entity=?',(i,))
     # Removed data must not be discoverable via mutation replay, queued arguments,
     # completed results, retained proposal data or an active context snapshot.
+    # A forgotten selected capture/mark must be non-resurrectable through
+    # either the incremental or old replay route. Retain only capture ID deny
+    # keys, not original digests, names, payloads, or source content.
+    captures=set()
+    for key, in db.execute("SELECT k FROM rt_state WHERE k LIKE 'orbit:sync:%' AND instr(v,?)>0",(i,)):captures.add(key.removeprefix('orbit:sync:'))
+    for req, in db.execute("SELECT id FROM rt_receipt WHERE id LIKE 'orbit-upload:%' AND instr(response,?)>0",(i,)):
+        if len(req.split(':'))>=3:captures.add(req.split(':')[1])
+    for cap in captures:
+        db.execute('INSERT OR REPLACE INTO rt_state VALUES(?,?)',('orbit:sync:'+cap,enc({'forgotten':True})))
+        db.execute('DELETE FROM rt_state WHERE k=?',('orbit:manifest:'+cap,))
     db.execute('DELETE FROM rt_receipt WHERE instr(response,?)>0',(i,))
     db.execute("UPDATE rt_run SET result=NULL,args='{}',state='cancelled',error='source_forgotten' WHERE instr(args,?)>0 OR instr(coalesce(result,''),?)>0",(i,i))
     db.execute("UPDATE rt_proposal SET args='{}',reason='Источник удалён',status='cancelled' WHERE instr(args,?)>0",(i,))
     db.execute("DELETE FROM rt_state WHERE k=? OR k='view' AND instr(v,?)>0",('rule:'+i,i))
+    db.execute("DELETE FROM rt_state WHERE k LIKE 'semantic:%' AND instr(v,?)>0",(i,))
     # A deletion must never be undone by a queued plan referring to the source.
     for key,raw in db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'plan:%' AND instr(v,?)>0",(i,)).fetchall():
         plan=json.loads(raw);plan.update(state='cancelled',error='source_forgotten',sourceView={},contextRefs={},title='Источник удалён')

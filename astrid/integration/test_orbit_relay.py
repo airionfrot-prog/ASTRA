@@ -121,4 +121,53 @@ class RelayProtocol(TestCase):
     self.assertEqual(self.request('/v1/conversation/run',json.dumps({'turnId':q['clientTurnId'],'command':'cancel'}).encode())[0],200)
     with profile(self.folder) as db:call(db,'voice.session.share',sessionId=a['id'],shared=False)
     self.assertEqual(control(pid,'resume')[0],403);self.assertEqual(self.request('/v1/conversation/runs',None,method='GET')[0],403)
+ def test_incremental_selected_recording_exact_append_and_conflicts(self):
+    # All media is synthetic; re-pair simulation clears only the scoped staging
+    # cache, exactly as a new token/session would. Durable DB receipt remains.
+    wav=io.BytesIO()
+    with wave.open(wav,'wb') as w:w.setparams((1,2,8000,0,'NONE','not compressed'));w.writeframes(b'\x00\x00'*8000)
+    audio=wav.getvalue();h=lambda b:hashlib.sha256(b).hexdigest();aud=h(audio)
+    def png(color):
+      b=io.BytesIO();Image.new('RGB',(5,5),color).save(b,format='PNG');return b.getvalue()
+    first=png('red');second=png('blue');ph1=h(first);ph2=h(second)
+    m1={'id':str(uuid.uuid4()),'timeMs':100,'text':'First fixture mark','photo':ph1}
+    q={'id':str(uuid.uuid4()),'title':'Incremental capture fixture','audio':aud,'durationMs':1000,'recordedAt':1798900000000,'marks':[m1]}
+    def post(path,value):return self.request(path,json.dumps(value).encode())
+    def plan(value):return post('/v1/recording/plan',value)
+    def apply(p):return post('/v1/recording/apply',{'planId':p['planId'],'manifestDigest':p['manifestDigest']})
+    def upload(sha,bytes,mime):return self.request('/v1/blob/'+sha,bytes,mime)
+    status,raw=plan(q);self.assertEqual(status,200,raw);p=json.loads(raw);self.assertEqual(set(p['missing']),{aud,ph1})
+    self.assertEqual(apply(p)[0],409) # no writes before selected bytes arrive
+    self.assertEqual(upload(aud,audio,'audio/wav')[0],200);self.assertEqual(upload(ph1,first,'image/png')[0],200)
+    status,raw=apply(p);self.assertEqual(status,200,raw);receipt=json.loads(raw);rid=receipt['id'];self.assertEqual(receipt['newMarks'],1)
+    # New paired session: no retransmission of verified originals already bound to this exact record.
+    self.r.staged.clear();self.r.total=0;self.r.incremental_plans.clear()
+    status,raw=plan(q);self.assertEqual(status,200,raw);p=json.loads(raw);self.assertEqual(p['missing'],[]);self.assertTrue(p['alreadyCommitted'])
+    status,raw=apply(p);self.assertEqual(status,200,raw);self.assertTrue(json.loads(raw)['reused'])
+    # A different source cannot query presence of this audio merely by its digest.
+    other={**q,'id':str(uuid.uuid4())};status,raw=plan(other);self.assertEqual(status,200,raw);self.assertEqual(set(json.loads(raw)['missing']),{aud,ph1})
+    changed={**q,'marks':[dict(m1,text='Silent overwrite')]};self.assertEqual(plan(changed)[0],409)
+    removed={**q,'marks':[]};self.assertEqual(plan(removed)[0],409)
+    m2={'id':str(uuid.uuid4()),'timeMs':400,'text':'Second fixture mark','photo':ph2};nextq={**q,'marks':[m1,m2]}
+    status,raw=plan(nextq);self.assertEqual(status,200,raw);p2=json.loads(raw);self.assertEqual(p2['missing'],[ph2]);self.assertEqual(upload(ph2,second,'image/png')[0],200)
+    status,raw=apply(p2);self.assertEqual(status,200,raw);r2=json.loads(raw);self.assertEqual(r2['id'],rid);self.assertEqual(r2['newMarks'],1);self.assertEqual(r2['marks'],2)
+    self.r.staged.clear();self.r.total=0;self.r.incremental_plans.clear();status,raw=plan(nextq);self.assertEqual(status,200,raw);self.assertEqual(json.loads(raw)['missing'],[])
+    with profile(self.folder) as db:
+      items=dispatch(db,self.folder,dict(op='runtime',action='entity.list',kind='Photo'))['items'];self.assertEqual(len([x for x in items if x['meta'].get('recordingId')==rid]),2)
+      marker=next(x for x in items if x['meta'].get('recordingId')==rid)
+      new=dispatch(db,self.folder,dict(op='runtime',action='entity.save',entity={**marker,'body':'Locally revised'},requestId=str(uuid.uuid4())))['entity']
+    self.assertEqual(plan(nextq)[0],409)
+    with profile(self.folder) as db:
+      dispatch(db,self.folder,dict(op='runtime',action='entity.save',entity={**new,'body':marker['body']},requestId=str(uuid.uuid4())))
+    self.assertEqual(plan(nextq)[0],200)
+    with profile(self.folder) as db:
+      record=dispatch(db,self.folder,dict(op='runtime',action='entity.get',id=rid))['entity'];record=dispatch(db,self.folder,dict(op='runtime',action='entity.save',entity={**record,'private':True},requestId=str(uuid.uuid4())))['entity']
+    self.assertEqual(plan(nextq)[0],409)
+    with profile(self.folder) as db:
+      dispatch(db,self.folder,dict(op='runtime',action='entity.forget',id=record['id'],revision=record['revision'],confirmId=record['id'],requestId=str(uuid.uuid4())))
+      self.assertEqual(json.loads(db.execute('SELECT v FROM rt_state WHERE k=?',('orbit:sync:'+q['id'],)).fetchone()[0]),{'forgotten':True})
+    self.assertEqual(plan(nextq)[0],409)
+    for binary,mime in [(audio,'audio/wav'),(first,'image/png'),(second,'image/png')]:self.assertEqual(upload(h(binary),binary,mime)[0],200)
+    self.assertEqual(post('/v1/recording',nextq)[0],400)
+    self.r.voice_only=True;self.assertEqual(plan(nextq)[0],403)
 if __name__=='__main__':main()

@@ -15,7 +15,7 @@ MIMES={'audio/mp4','audio/mpeg','audio/wav','audio/webm','image/png','image/jpeg
 class Relay:
     def __init__(self,folder,tmp,token,lifetime=1200,share=None,conversation=None,voice_only=False):
         self.folder=Path(folder);self.tmp=Path(tmp);self.token=token;self.end=time.monotonic()+lifetime
-        self.staged={};self.total=0;self.share=None
+        self.staged={};self.total=0;self.share=None;self.incremental_plans={}
         self.conversation=str(UUID(conversation)) if conversation else None;self.voice_only=voice_only
         if voice_only and (not self.conversation or share):raise ValueError('voice-only requires one shared conversation and no file')
         if self.conversation:
@@ -89,8 +89,26 @@ class Relay:
         digest=hashlib.sha256(json.dumps([title,aud,duration,stamp,marks],ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         with profile(self.folder) as db:
             key='orbit:manifest:'+rawid
+            from orbit_incremental import load,normalize,valid_completed,original_stat,receipt_entity
+            from core.application.runtime_entities import native,sensitive
             old=db.execute('SELECT v FROM rt_state WHERE k=?',(key,)).fetchone()
-            if old and old[0]!=digest:raise ValueError('recording manifest conflict')
+            state=load(db,rawid)
+            if state:
+                if not state.get('recordingId') or state.get('manifestDigest')!=digest:raise ValueError('recording review required; use incremental protocol')
+                n,_,header=normalize(q);valid_completed(db,state,n,header)
+                if any(not original_stat(db,'media:'+h,h) for h in needed):raise ValueError('stored source requires review')
+                return state['receipt']
+            if old:
+                if old[0]!=digest:raise ValueError('recording manifest conflict')
+                previous=receipt_entity(db,'orbit-upload:'+rawid+':start')
+                live=native(db,previous['id']) if previous else None
+                if not live or sensitive(db,live['id']) or live['title']!=title:raise ValueError('recording review required')
+                # A legacy retry can never recreate a removed or changed mark.
+                for m in marks:
+                    prev=receipt_entity(db,'orbit-upload:'+rawid+':mark:'+m['id'])
+                    if not prev:raise ValueError('recording review required')
+                    marker=native(db,prev['id']);photo='media:'+m['photo'] if m.get('photo') else None
+                    if not marker or sensitive(db,marker['id']) or marker['body']!=m['text'] or marker['meta'].get('timeMs')!=m['timeMs'] or marker['meta'].get('photoRef')!=photo:raise ValueError('recording review required')
             if not old:
                 with db:db.execute('INSERT INTO rt_state VALUES(?,?)',(key,digest))
 
@@ -160,6 +178,14 @@ def handler(relay):
                         return self.reply(200,relay.talk(body))
                     except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(400,{'error':'turn_not_accepted'})
                 if relay.voice_only:return self.reply(403,{'error':'scope_denied'})
+                if self.path=='/v1/recording/plan' and 0<n<=150000 and self.headers.get_content_type()=='application/json':
+                    from orbit_incremental import negotiate
+                    try:return self.reply(200,negotiate(relay,json.loads(self.rfile.read(n))))
+                    except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(409,{'error':'recording_review_required'})
+                if self.path=='/v1/recording/apply' and 0<n<=4000 and self.headers.get_content_type()=='application/json':
+                    from orbit_incremental import apply
+                    try:return self.reply(200,apply(relay,json.loads(self.rfile.read(n))))
+                    except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(409,{'error':'recording_review_required'})
                 if self.path.startswith('/v1/blob/'):
                     relay.put(self.path.removeprefix('/v1/blob/'),self.headers.get_content_type(),n,self.rfile)
                     return self.reply(200,{'staged':True})
