@@ -3,6 +3,7 @@ import sys
 import os
 import json
 from pathlib import Path
+from core.application.runtime_entities import RuntimeProblem
 from core.adapters.storage import profile
 from core.application.universe import handle
 from core.application.calendar_time import CalendarError
@@ -17,8 +18,13 @@ def main(raw):
         raise ValueError('invalid')
     with profile(folder) as db:
         replayed=False
-        if request.get('op')=='agent':
+        if request.get('op') in ('runtime','runtime_agent','runtime_worker'):
+            from core.application.runtime import handle as runtime_handle
+            value=runtime_handle(db,folder,request,agent=request['op']=='runtime_agent',internal=request['op']=='runtime_worker')
+        elif request.get('op')=='agent':
             from core.application.agent import agent
+            from core.application.runtime_policy import legacy_gate
+            legacy_gate(db,request)
             value,replayed=guarded_call(db,request,lambda:agent(db,request))
         elif request.get('op')=='calendar':
             from core.application.calendar_api import handle as calendar_handle
@@ -42,6 +48,8 @@ def main(raw):
 def respond(raw):
     try:
         result=main(raw)
+    except RuntimeProblem as exc:
+        result={'ok':False,'error':str(exc)}
     except CalendarError as exc:
         result={'ok':False,'error':exc.code,'detail':exc.detail}
     except ReceiptError as exc:

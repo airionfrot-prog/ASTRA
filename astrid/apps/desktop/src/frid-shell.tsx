@@ -1,3 +1,4 @@
+import {invoke} from '@tauri-apps/api/core'
 import React,{useEffect,useRef,useState} from 'react'
 
 export type FridRoute='home'|'assistant'|'overview'|'calendar'|'study'|'files'|'programs'|'plotter'|'settings'|'queue'|'browser'
@@ -21,6 +22,7 @@ const nav:NavItem[]=[{key:'assistant',label:'Астрид',icon:'chat'},{key:'ho
 export type FridRecent={id:string;title:string;description?:string;open:()=>void}
 export function FridShell({active,heading,profile,onNavigate,onSearch,recent=[],actions,children}:{active:FridRoute;heading:string;profile:string;onNavigate:(r:FridRoute)=>void;onSearch?:(q:string)=>void;recent?:FridRecent[];actions?:React.ReactNode;children:React.ReactNode}){
  const [search,write]=useState(''),[railOpen,setRailOpen]=useState(false)
+ useEffect(()=>{const by:Record<FridRoute,string>={home:'companion',assistant:'companion',overview:'memory',calendar:'organizer',study:'study',files:'memory',programs:'workspace',plotter:'workspace',settings:'system',queue:'organizer',browser:'workspace'};void invoke('calendar',{request:{op:'runtime',action:'context.set',view:{space:by[active],tab:active},requestId:crypto.randomUUID()}}).catch(()=>{/* local drafts still operate offline */})},[active])
  const toggle=useRef<HTMLButtonElement>(null)
  function closeDrawer(){setRailOpen(false);toggle.current?.focus()}
  useEffect(()=>{if(!railOpen)return;const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();closeDrawer()}};window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape)},[railOpen])
@@ -62,8 +64,10 @@ const mascotAssets:Record<PixelMiniState,string>={
  'wink':new URL('./mascot/pixel-mini-wink.svg',import.meta.url).href,
  'wow':new URL('./mascot/pixel-mini-wow.svg',import.meta.url).href
 }
-export function PixelMini({state='idle'}:{state?:PixelMiniState}){
- return <img className="frid-mascot" src={mascotAssets[state]} alt="Маскот Pixel Mini ASTRID" width="130" height="110"/>
+export function PixelMini({state}:{state?:PixelMiniState}){
+ const initial=()=>((globalThis as any).AstridField?.presence?.current()??{state:'idle',label:'Ожидание'});const [obs,setObs]=useState<{state:PixelMiniState,label:string}>(initial);
+ useEffect(()=>{const fn=(event:Event)=>setObs((event as CustomEvent).detail);window.addEventListener('astrid:presence',fn);setObs(initial());return()=>window.removeEventListener('astrid:presence',fn)},[]);
+ const shown=state||obs.state;return <img className="frid-mascot" src={mascotAssets[shown]||mascotAssets.idle} data-mascot-state={shown} alt={'Маскот Pixel Mini ASTRID: '+obs.label} width="130" height="110"/>
 }
 export function FridHome({query,changeQuery,submit,attach,assistant,recent,children}:{query:string;changeQuery:(v:string)=>void;submit:()=>void;attach:()=>void;assistant:()=>void;recent?:FridRecent;children?:React.ReactNode}){
  return <section className="frid-home" aria-label="Рабочий стол">

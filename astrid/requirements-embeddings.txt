@@ -1,0 +1,4 @@
+# Optional CPU inference, not part of the general/desktop dependency set.
+# Supply reviewed local model weights; no first-use downloads happen in ASTRID.
+onnxruntime==1.32.0
+tokenizers==1.0.1

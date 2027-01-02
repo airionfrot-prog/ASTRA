@@ -81,7 +81,7 @@ function ItemDialog({edit,zone,onClose,onSaved}:{edit:Edit;zone:string;onClose:(
 }
 
 export function CalendarWorkspace({date,profile,changeDate,onLesson,refreshLegacy,revision,legacyDisabled,onDiscussDay}:{date:string;profile:string;changeDate:(date:string)=>void;onLesson:(date:string,id:string)=>void;refreshLegacy:()=>void;revision:unknown;legacyDisabled:boolean;onDiscussDay?:(text:string)=>void}){
- const [mode,setMode]=useState<CalendarMode>(()=>{try{const m=localStorage.getItem('astrid-calendar-view') as CalendarMode;if(['day','week','month'].includes(m))return m}catch{};return 'month'})
+ const [mode,setMode]=useState<CalendarMode>(()=>{try{const m=localStorage.getItem('astrid-calendar-view') as CalendarMode;if(['day','week','month','year','list','school','timeline'].includes(m))return m}catch{};return 'month'})
  const [zone,setZone]=useState(()=>{let z;try{z=localStorage.getItem('astrid-calendar-zone')}catch{};return z&&validZone(z)?z:MOSCOW})
  const [zoneInput,setZoneInput]=useState(zone)
  const [data,setData]=useState<CalendarRange>()
@@ -102,7 +102,9 @@ export function CalendarWorkspace({date,profile,changeDate,onLesson,refreshLegac
  const old=useMemo(()=>localArray<LegacyTask>('tasks-'+profile).filter(t=>t&&typeof t.id==='string'&&typeof t.title==='string'&&!transferred.includes(t.id)),[profile,transferred])
  useEffect(()=>{
    let active=true;setLoading(true);setError('')
-   void calendarRpc<CalendarRange>('range',{start:range.start,end:range.end,timezone:zone}).then(r=>{
+   const fetchRange=(start:string,end:string)=>calendarRpc<CalendarRange>('range',{start,end,timezone:zone})
+   async function load(){if(mode!=='year')return fetchRange(range.start,range.end);const result=freshRange(range,zone),es=new Map<string,CalendarEvent>(),ts=new Map<string,CalendarTask>();for(let i=0;i<range.days.length;i++){if(!active)return result;const r=await fetchRange(range.days[i],range.days[i+1]||range.end);for(const e of r.events)es.set(e.id+'|'+e.start,e);for(const t of r.tasks)ts.set(t.id,t)}return {...result,events:[...es.values()],tasks:[...ts.values()]}}
+   void load().then(r=>{
     if(!Array.isArray(r.events)||!Array.isArray(r.tasks))throw new Error('Календарь вернул ответ неизвестного формата.')
     if(active){setData(r);setLoadedKey(requestKey)}
    }).catch(e=>{if(active)setError(errorText(e))}).finally(()=>{if(active)setLoading(false)})
@@ -137,7 +139,7 @@ export function CalendarWorkspace({date,profile,changeDate,onLesson,refreshLegac
  function eventCard(e:CalendarEvent,d:string,short=false){return <button key={e.id} type="button" className={'calEvent '+(personal(e)?'personal':'lesson')+(e.allDay?' allday':'')} onClick={()=>openEvent(e)} disabled={legacyDisabled||!ready} title={[e.title,eventTime(e,d),e.location,e.eventTimezone&&e.eventTimezone!==zone?'Исходный пояс '+e.eventTimezone:null].filter(Boolean).join(' · ')}>
    <small>{eventTime(e,d)}</small><b>{e.title}</b>{!short&&e.location&&<span>{e.location}</span>}</button>}
  function taskCard(t:CalendarTask,short=false){return <div key={t.id} className={'calTask '+(t.done?'done':'')}><input type="checkbox" aria-label={(t.done?'Возобновить ':'Выполнить ')+t.title} checked={t.done} disabled={saving||!ready} onChange={()=>void toggle(t)}/><button type="button" disabled={!ready} title={t.title} onClick={()=>setEdit({kind:'task',date:t.date,task:t})}><b>{t.title}</b>{!short&&<span>{[t.time,t.minutes&&t.minutes+' мин'].filter(Boolean).join(' · ')||'Без времени'}</span>}</button></div>}
- const title= mode==='month'?readable(date,{month:'long',year:'numeric'}):mode==='week'?readable(range.start,{day:'numeric',month:'short'})+' — '+readable(range.days[6],{day:'numeric',month:'short',year:'numeric'}):readable(date,{...desc,year:'numeric'})
+ const title=mode==='year'?date.slice(0,4):['list','timeline','month'].includes(mode)?readable(date,{month:'long',year:'numeric'}):mode==='week'?readable(range.start,{day:'numeric',month:'short'})+' — '+readable(range.days[6],{day:'numeric',month:'short',year:'numeric'}):readable(date,{...desc,year:'numeric'})
  const selectedEvents=events(date),selectedTasks=tasks(date)
  const busy=loading||saving
  return <section className="astridCalendar" aria-label="Календарь планирования">
@@ -151,7 +153,7 @@ export function CalendarWorkspace({date,profile,changeDate,onLesson,refreshLegac
     <strong className="calPeriod">{title}</strong><div className="calPaging"><button aria-label="Предыдущий период" disabled={legacyDisabled} onClick={()=>nav(shiftPeriod(date,mode,-1))}>‹</button><button aria-label="Следующий период" disabled={legacyDisabled} onClick={()=>nav(shiftPeriod(date,mode,1))}>›</button></div>
    </div>
    <div className="calControls">
-    <nav className="calTabs" aria-label="Вид календаря">{(['month','week','day'] as CalendarMode[]).map((m,i)=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{['Месяц','Неделя','День'][i]}</button>)}</nav>
+    <nav className="calTabs" aria-label="Вид календаря">{(['month','week','day','year','list','school','timeline'] as CalendarMode[]).map((m,i)=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{['Месяц','Неделя','День','Год','Список','Расписание','Шкала'][i]}</button>)}</nav>
     <input type="date" aria-label="Дата календаря" min="0003-01-01" max="9997-12-31" disabled={legacyDisabled} value={date} onChange={e=>nav(e.target.value)}/>
     <details className="calOptions"><summary>Настроить</summary><form className="calZone" onSubmit={e=>{e.preventDefault();saveZone()}}><label>Часовой пояс<input aria-label="Часовой пояс календаря" list="calZones" value={zoneInput} onChange={e=>setZoneInput(e.target.value)}/></label><button type="submit">Применить</button></form></details>
     <datalist id="calZones">{zoneChoices.map(z=><option key={z} value={z}/>)}</datalist>
@@ -161,7 +163,7 @@ export function CalendarWorkspace({date,profile,changeDate,onLesson,refreshLegac
    {old.length>0&&<div className="calMigration"><div><b>Задачи прежней версии · {old.length}</b><p>Выберите день и перенесите локальный список в календарную базу.</p></div><button disabled={saving||!ready} onClick={()=>void migrate()}>Перенести на {readable(date,{day:'numeric',month:'short'})}</button></div>}
    {migration&&<p role="status">{migration}</p>}
    {loading&&<p className="calLoading" role="status">Обновляем календарь…</p>}
-   {mode==='month'?<div className="calMonth" aria-label="Месяц" aria-busy={loading}>
+   {mode==='year'?<div className="calYear" aria-label="Год">{range.days.map((d,i)=>{const end=range.days[i+1]||range.end,events=display.events.filter(e=>e.start.slice(0,10)<end&&(e.end.slice(0,10)>d||e.end.slice(0,10)===d&&!e.allDay&&e.end.slice(11,16)>'00:00')&&matching(e.title,e.location,e.description)),tasks=display.tasks.filter(t=>t.date>=d&&t.date<end&&(showDone||!t.done)&&matching(t.title));return <button key={d} disabled={!ready} onClick={()=>{nav(d);setMode('month')}}><strong>{readable(d,{month:'long'})}</strong><span>{filter==='tasks'?0:events.length} событий · {filter==='events'?0:tasks.length} задач</span></button>})}</div>:['school','list','timeline'].includes(mode)?<div className={'calExpanded '+mode} aria-label={mode==='school'?'Учебное расписание':mode==='list'?'Список записей':'Шкала времени'}>{range.days.map(d=>{const es=events(d).filter(e=>mode!=='school'||e.source!=='manual'),ts=mode==='school'?[]:tasks(d);return <section key={d} hidden={!es.length&&!ts.length}><h3>{readable(d,desc)}</h3>{mode==='timeline'?[...es.map(e=>({time:e.allDay?'':e.start.slice(11,16),node:eventCard(e,d),key:'e:'+e.id})),...ts.map(t=>({time:t.time,node:taskCard(t),key:'t:'+t.id}))].sort((a,b)=>a.time.localeCompare(b.time)).map(i=><div className="calTimeRow" key={i.key}><time>{i.time||'—'}</time>{i.node}</div>):<>{es.map(e=>eventCard(e,d))}{ts.map(t=>taskCard(t))}</>}</section>})}{ready&&!range.days.some(d=>events(d).some(e=>mode!=='school'||e.source!=='manual')||(mode!=='school'&&tasks(d).length>0))&&<p className="calEmpty">{mode==='school'?'Нет занятий из расписания на этой неделе.':'За период записей нет.'}</p>}</div>:mode==='month'?<div className="calMonth" aria-label="Месяц" aria-busy={loading}>
     {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((s,i)=><div className={'calWeekday '+(i>=5?'rest':'')} key={s}>{s}</div>)}
     {range.days.map(d=>{const es=events(d),ts=tasks(d),count=es.length+ts.length,marks=[...es.map(e=>({id:e.id,title:e.title,time:e.allDay?'':eventTime(e,d).slice(0,5),done:false})),...ts.map(t=>({id:t.id,title:t.title,time:t.time,done:t.done}))];return <article key={d} className={'calCell '+(d===date?'selected ':'')+(d.slice(0,7)!==date.slice(0,7)?'outside':'')}>
      <button className="calDate" aria-current={d===stamp?'date':undefined} aria-pressed={date===d} aria-label={readable(d,desc)+', записей '+count} disabled={legacyDisabled} onClick={()=>nav(d)}><span>{civil(d).getUTCDate()}</span>{d===stamp&&<i>СЕГОДНЯ</i>}</button>

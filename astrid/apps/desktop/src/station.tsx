@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Glyph} from './art'
+import {CompanionBrief} from './companion-brief'
 import {FridShell,FridHome,type FridRoute,type FridRecent} from './frid-shell'
 import {MediaDesk,Plotter,shelf,fresh,type EntryFile} from './desk'
 import {Focus,Practice,Graph} from './extras'
@@ -130,7 +131,9 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
      save={async item=>update(await shelf(profile,item))} open={route} calendar={calendar} study={study} upload={()=>load()}
      motion={motion} animate={v=>{animate(v);localStorage.setItem('motion',v?'on':'off')}}
      program={open}/>}
+   {page===0&&<div className="field-quick"><button onClick={()=>route('Полевой журнал')}>Полевой журнал</button></div>}
    {page===0&&<FridHome query={query} changeQuery={write} submit={submitSearch} attach={()=>load()} assistant={()=>route('Астрид')} recent={recent[0]}/>}
+   {page===0&&<CompanionBrief route={route} calendar={calendar} profile={profile}/>}
    {error&&<div role="alert">{error}</div>}
    {page===4&&<div className="launcher">
     <div className="pageLead"><h1>Программы</h1><input type="search" aria-label="Найти программу" placeholder="Найти программу…" value={needle} onChange={e=>findProgram(e.target.value)}/></div>
@@ -201,7 +204,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
 const families=[
  {title:'Учёба',items:[0,1,2,3,10,14,12,6,15]},
  {title:'Планирование',items:[4,7,13,8]},
- {title:'Создание',items:[16,17,18,5]},
+ {title:'Создание',items:[16,17,18,5,27]},
  {title:'Источники',items:[9,21,22]},
  {title:'Система',items:[19,20,23,24,25,26]}
 ]

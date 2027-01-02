@@ -1,0 +1,43 @@
+"""Portable HTTPS roundtrip under temporary PKI; no Android/GMS/physical devices involved."""
+import base64, hashlib, http.client, io, json, os, secrets, ssl, subprocess, sys, tempfile, threading, uuid, wave
+from pathlib import Path
+from unittest import TestCase, main
+from http.server import HTTPServer
+from PIL import Image
+from orbit_relay import Relay,handler
+from core.adapters.storage import profile
+from core.api.desktop import dispatch
+class RelayProtocol(TestCase):
+ def setUp(self):
+    self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);t=Path(self.tmp.name);self.folder=t/'profile';self.folder.mkdir();sdir=t/'blobs';sdir.mkdir();shared=t/'chosen.txt';shared.write_bytes(b'owner-selected example')
+    self.original_share=shared;self.key=secrets.token_urlsafe(32);self.r=Relay(self.folder,sdir,self.key,share=shared)
+    ca=t/'cert';key=t/'key';subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',str(key),'-out',str(ca)],capture_output=True,check=True)
+    self.srv=HTTPServer(('127.0.0.1',0),handler(self.r));cs=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);cs.minimum_version=ssl.TLSVersion.TLSv1_2;cs.load_cert_chain(ca,key);self.srv.socket=cs.wrap_socket(self.srv.socket,server_side=True)
+    self.ca=ssl.create_default_context(cafile=str(ca));self.thread=threading.Thread(target=self.srv.serve_forever,daemon=True);self.thread.start();self.addCleanup(self.srv.server_close);self.addCleanup(self.srv.shutdown)
+ def request(self,path,body,mime='application/json',token=None,method='POST',origin=False):
+    c=http.client.HTTPSConnection('localhost',self.srv.server_port,context=self.ca,timeout=12);hdr={'Authorization':'Bearer '+(self.key if token is None else token),'Content-Type':mime}
+    if origin:hdr['Origin']='https://example.invalid'
+    c.request(method,path,body,headers=hdr);resp=c.getresponse();data=resp.read();c.close();return resp.status,data
+ def test_transfer(self):
+    buf=io.BytesIO()
+    with wave.open(buf,'wb') as w:w.setparams((1,2,16000,1,'NONE',''));w.writeframes(b'\x11\x01'*48000)
+    audio=buf.getvalue();buf=io.BytesIO();Image.new('RGB',(46,35),'teal').save(buf,'PNG');pic=buf.getvalue()
+    self.assertEqual(self.request('/v1/shared',None,method='GET',token='not-paired')[0],403)
+    self.assertEqual(self.request('/v1/shared',None,method='GET',origin=True)[0],403)
+    self.original_share.write_bytes(b'Not the version shared by owner')
+    self.assertEqual(self.request('/v1/shared',None,method='GET'),(200,b'owner-selected example'))
+    for binary,mime in [(audio,'audio/wav'),(pic,'image/png')]:
+      digest=hashlib.sha256(binary).hexdigest();self.assertEqual(self.request('/v1/blob/'+digest,binary,mime)[0],200)
+    self.assertEqual(self.request('/v1/blob/'+'a'*64,pic,'image/png')[0],400)
+    h=lambda x:hashlib.sha256(x).hexdigest();q={'id':str(uuid.uuid4()),'audio':h(audio),'title':'Synthetic recording – TLS acceptance','durationMs':3000,'recordedAt':1798848000000,'marks':[{'id':str(uuid.uuid4()),'timeMs':1000,'photo':h(pic),'text':'Fixture photo'}]}
+    a=self.request('/v1/recording',json.dumps(q).encode());self.assertEqual(a[0],200,a);got=json.loads(a[1]);self.assertEqual(got['sha256'],h(audio));self.assertEqual(got['size'],len(audio));self.assertEqual(got['marks'],1)
+    self.assertEqual(self.request('/v1/recording',json.dumps(q).encode()),a)
+    changed={**q,'marks':q['marks']+[{'id':str(uuid.uuid4()),'timeMs':1200,'text':'Not in the approved manifest'}]}
+    self.assertEqual(self.request('/v1/recording',json.dumps(changed).encode())[0],400)
+    with profile(self.folder) as db:
+      r=dispatch(db,self.folder,dict(op='runtime',action='entity.get',id=got['id']))['entity'];self.assertEqual(r['meta']['status'],'stopped');self.assertEqual(r['meta']['capturedAtMs'],q['recordedAt'])
+      media=dispatch(db,self.folder,dict(op='asset',action='get',ref=r['meta']['audioRef'],part=0));self.assertEqual(base64.b64decode(media),audio)
+      m=dispatch(db,self.folder,dict(op='runtime',action='entity.list',kind='Photo'))['items'];self.assertEqual(len(m),1);self.assertEqual(m[0]['meta']['timeMs'],1000)
+      ref=m[0]['meta']['photoRef'];self.assertEqual(base64.b64decode(dispatch(db,self.folder,dict(op='asset',action='get',ref=ref,part=0))),pic)
+    self.r.end=0;self.assertEqual(self.request('/v1/shared',None,method='GET')[0],410)
+if __name__=='__main__':main()

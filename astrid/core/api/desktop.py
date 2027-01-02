@@ -17,11 +17,19 @@ from core.adapters.storage import profile, backup
 from core.application.calendar import apply, agenda, compact, snapshot, month_overview
 from core.domain.lesson import normalize, ZONE
 from core.application.calendar_time import CalendarError
+from core.application.runtime_entities import RuntimeProblem
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def dispatch(db, folder, request):
+    if isinstance(request,dict) and request.get('op')=='asset':
+        from core.application.library import asset
+        if request.get('action') not in ('stat','get','put','finish'):raise ValueError('action')
+        return asset(db,request)
+    if isinstance(request,dict) and request.get('op')=='runtime':
+        from core.application.runtime import handle as runtime_handle
+        return runtime_handle(db,folder,request)
     if isinstance(request,dict) and request.get('op')=='calendar':
         from core.application.calendar_api import handle as calendar_handle
         return calendar_handle(db,folder,request)
@@ -109,12 +117,23 @@ def dispatch(db, folder, request):
 
 
 def serve(folder):
-    with profile(folder) as db:
+    from threading import Event,Thread
+    from core.api.runtime_worker import iteration
+    closed=Event()
+    def background():
+        while not closed.wait(2):
+            try:iteration(folder)
+            except (OSError,sqlite3.Error,RuntimeError,ValueError):pass
+    worker=Thread(target=background,name='astrid-local-scheduler',daemon=True);worker.start()
+    try:
         for line in sys.stdin.buffer:
             try:
-                if len(line)>1048576:
+                if len(line)>1_100_000:
                     raise ValueError
-                result = dispatch(db, folder, json.loads(line.decode('utf8')))
+                with profile(folder) as db:
+                    result = dispatch(db, folder, json.loads(line.decode('utf8')))
+            except RuntimeProblem as exc:
+                result={'error':str(exc)}
             except CalendarError as exc:
                 result={'error':exc.code,'detail':exc.detail}
             except Problem as exc:
@@ -124,6 +143,8 @@ def serve(folder):
             except (OSError,sqlite3.Error):
                 result = {'error':'Ошибка хранилища. Проверьте доступ и свободное место.'}
             print(json.dumps(result),flush=True)
+    finally:
+        closed.set()
 
 
 if __name__ == '__main__':

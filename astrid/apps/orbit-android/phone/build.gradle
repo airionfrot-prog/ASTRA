@@ -1,0 +1,5 @@
+plugins { id 'com.android.application' }
+android { namespace 'org.astrid.orbit'; compileSdk 35; defaultConfig { applicationId 'org.astrid.orbit'; minSdk 28; targetSdk 35; versionCode 1; versionName '1.0-spec' }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }
+android.sourceSets.main.java.srcDirs += '../shared/src/main/java'
+android.sourceSets.main.res.srcDirs += '../shared/src/main/res'
+dependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }

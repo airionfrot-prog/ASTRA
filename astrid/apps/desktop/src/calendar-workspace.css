@@ -187,3 +187,5 @@
  .calCellEntries{left:4px;right:4px}
  .calFilters>input[type=search]{min-width:84px}
 }
+
+.calTabs{flex-wrap:wrap}.calYear{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.calYear button,.calExpanded section{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 17%,transparent);border-radius:18px;padding:14px;text-align:left}.calYear button strong,.calYear button span{display:block}.calYear button span{font-size:.76rem;opacity:.7}.calExpanded{display:grid;gap:8px}.calExpanded h3{margin:0 0 .45rem;font-size:.95rem}.calTimeRow{display:grid;grid-template-columns:3rem 1fr;align-items:center;gap:6px}.calTimeRow time{font-variant-numeric:tabular-nums}

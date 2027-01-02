@@ -11,6 +11,10 @@ import {CalendarWorkspace} from './calendar-workspace'
 import {FridShell,type FridRoute} from './frid-shell'
 import './desktop-polish.css'
 
+// The OS is followed only if the user explicitly selected the system theme.
+const mq=window.matchMedia('(prefers-color-scheme: light)');
+function applyShellTheme(){try{const v=localStorage.getItem('astrid-field-theme')||'dark';document.documentElement.dataset.astridTheme=(v==='system'?(mq.matches?'light':'dark'):v)}catch{}}
+applyShellTheme();mq.addEventListener('change',applyShellTheme);window.addEventListener('astrid:theme',applyShellTheme);
 function describe([group,name,room,start,end]:string[]){
  const [year,month,day]=start.slice(0,10).split('-')
  return name+' · '+group+' · '+[day,month,year].join('.')+' · '+start.slice(11,16)+'–'+end.slice(11,16)+' · '+room

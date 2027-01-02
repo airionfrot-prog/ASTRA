@@ -25,7 +25,7 @@ test('FRID official native DSH registry -> actual Python bridge -> actual SQLite
   const m=await import(pathToFileURL(join(root,'harness-plugins/dsh-astrid-memory/lib/index.js')).href+'?frid-real-agent')
   fibers.push(await ctx.plugin(m,{}));fibers.push(await ctx.plugin(m,{personal:true}))
   const assembly=await ctx.systemPrompt.assemble()
-  assert.equal(assembly.tools.filter(t=>t.name.startsWith('astrid_')).length,27)
+  assert.equal(assembly.tools.filter(t=>t.name.startsWith('astrid_')).length,34)
   const call=async (action,args,id=crypto.randomUUID())=>{
    const response=await ctx.tools.execute({calls:[{type:'tool-call',id,name:'astrid_'+action,arguments:JSON.stringify(args)}],signal:AbortSignal.timeout(15000)})
    return response.results[0].result

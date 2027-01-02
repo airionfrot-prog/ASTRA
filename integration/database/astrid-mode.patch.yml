@@ -19,7 +19,7 @@
           - id: tool-registry-native
             name: '@deepseek-ai/dsh-tool-registry-native'
             config:
-              allow: [astrid_grade_add, astrid_agenda, astrid_study_progress, astrid_memory_save, astrid_document_create, astrid_office_create, astrid_office_read, astrid_document_replace, astrid_slide_write, astrid_cell_write, astrid_courses, astrid_list, astrid_search, astrid_folders, astrid_read, astrid_create, astrid_update, astrid_delete, astrid_restore, astrid_widgets, astrid_calendar_range, astrid_calendar_event_create, astrid_calendar_event_update, astrid_calendar_event_delete, astrid_calendar_task_create, astrid_calendar_task_update, astrid_calendar_task_delete, penlab_plan_note, penlab_check_glyphs, penlab_render_page]
+              allow: [astrid_runtime_context, astrid_runtime_catalog, astrid_runtime_search, astrid_runtime_prepare, astrid_runtime_run, astrid_grade_add, astrid_agenda, astrid_study_progress, astrid_memory_save, astrid_document_create, astrid_office_create, astrid_office_read, astrid_document_replace, astrid_slide_write, astrid_cell_write, astrid_courses, astrid_list, astrid_search, astrid_folders, astrid_read, astrid_create, astrid_update, astrid_delete, astrid_restore, astrid_widgets, astrid_calendar_range, astrid_calendar_event_create, astrid_calendar_event_update, astrid_calendar_event_delete, astrid_calendar_task_create, astrid_calendar_task_update, astrid_calendar_task_delete, penlab_plan_note, penlab_check_glyphs, penlab_render_page]
           - id: astrid-personal-tools
             name: dsh-astrid-memory
             config:

@@ -359,3 +359,23 @@ body{background:#0b0b0b;color:var(--current-ink)}
  .frid-station .tiles{gap:9px}
 }
 @media(prefers-reduced-motion:reduce){.frid-greeting::before,.frid-greeting::after{animation:none}}
+
+.field-quick{display:flex;justify-content:flex-end; padding:0 12px}.field-quick button{min-height:36px;border:1px solid currentColor;border-radius:26px;padding:4px 14px;color:inherit;background:transparent}.astrid-field-wrapper{width:100%;min-width:0}
+
+/* The authored images and print canvases are not recoloured. */
+:root[data-astrid-theme=light]{color-scheme:light;--surface:#f3f2ef;--panel:#fff;--white:#fafaf8;--ink:#1d1d1d;--muted:#5e5e5b;--line:#c9c8c3;--hover:#e6e5e0;--blue:#252525;--blue-soft:#e7e6e1;--red:#a12122;--desktop-accent:#222;--desktop-focus:#191919;--current-canvas:radial-gradient(ellipse at 75% 14%,#fff 0%,transparent 55%),#f3f2ef}
+html[data-astrid-theme=light] body{color:#202020;background:#e8e7e4}
+html[data-astrid-theme=light] .frid-shell :is(.frid-rail,.frid-list,.frid-panel,.frid-top,.frid-welcome,.frid-input-shell,.frid-input,.frid-welcome-compose,.calBoard,.calMain,.calInspector,.sheet,.wsPanel,.calDay,.calWeekDay,.calCell,.calYear button,.wsToolbar,.calControls,.calFilters,.calOptions,.calExpanded section,.wsCard){color:#202020;background-color:#f8f7f4;border-color:#c9c8c3}
+html[data-astrid-theme=light] .frid-shell .frid-panel{background:var(--current-canvas)}
+html[data-astrid-theme=light] .frid-shell :is(.frid-list button,.frid-rail button,.frid-top button,.calControls button,.calCell button,.calYear button,.calControls input,.calControls select,.calInspector button,.sheet button,.frid-breadcrumb,.frid-content h1,.frid-content h2,.frid-content h3,.frid-list-brand,.frid-list-section,.frid-rail svg){color:#1d1d1d}
+html[data-astrid-theme=light] .frid-shell :is(.frid-list button,.frid-rail button,.frid-top button,.calTabs button,.calFilters button){background:#eeede9;border-color:#cfcec9}
+html[data-astrid-theme=light] .frid-shell :is(.frid-list button[aria-current=page],.frid-rail button[aria-current=page],.calTabs button[aria-pressed=true],.calFilters button[aria-pressed=true]){background:#242424;color:#fff}
+html[data-astrid-theme=light] .frid-rail button[aria-current=page] svg{color:white}
+html[data-astrid-theme=light] .frid-shell :is(small,.frid-list-section p,.calEmpty,.frid-breadcrumb,.calYear span){color:#575751}
+html[data-astrid-theme=light] :is(button,input,textarea,select,a,summary):focus-visible{outline:2px solid #222}
+
+/* Companion summary: one rule and real links, no decorative empty cards. */
+.companion-brief{margin:18px 0 24px;padding-top:12px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);color:inherit}
+.companion-brief header{display:flex;align-items:center;justify-content:space-between;gap:12px}.companion-brief h2{font-size:clamp(16px,2.1vw,22px);margin:0}.companion-brief header button{font:inherit;font-size:.85em;border:0;background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.companion-brief-row{display:flex;align-items:baseline;gap:12px;width:100%;border:0;background:transparent;color:inherit;text-align:left;padding:9px 0;font:inherit;cursor:pointer}.companion-brief-row strong{min-width:8rem}.companion-brief-row span,.companion-brief p{font-size:.92em;opacity:.8}.companion-brief-row:focus-visible,.companion-brief header button:focus-visible{outline:2px solid currentColor}.companion-brief p{margin:8px 0}.companion-brief-row:hover strong{text-decoration:underline}
+@media(max-width:600px){.companion-brief-row{display:grid;gap:2px}.companion-brief-row strong{min-width:0}}

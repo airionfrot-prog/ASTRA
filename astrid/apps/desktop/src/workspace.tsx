@@ -4,6 +4,7 @@ import {Glyph} from './art'
 import {EntryFile,fresh} from './desk'
 import {subjects} from './subjects'
 import {Studio} from './studio'
+import {FieldWorkbench} from './field-workbench'
 import './workspace.css'
 
 export const sections=[
@@ -21,7 +22,9 @@ export const sections=[
  ['Система','Подключения','Телефон, часы и сеть'],
  ['Система','Разрешения','Доступ и согласования'],
  ['Система','Модели','Исполнители, память и расходы'],
- ['Система','Настройки','Интерфейс и резервные копии']
+ ['Система','Настройки','Интерфейс и резервные копии'],
+ ['Органайзер','Доска работы','Проекты, зависимости и цели'],
+ ['Мастерская','Полевой журнал','Запись, фото и источники']
 ]
 export type Props={
  section:string,profile:string,today:string,lessons:string[][],files:EntryFile[],
@@ -73,8 +76,8 @@ export function Workspace(props:Props){
    <div className="wsHead"><div><h1>{section}</h1></div>
     <button className="wsQuiet" onClick={()=>open('Обзор')}>На обзор</button></div>
    {notice&&<div className="wsNotice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
-   {section==='Дисциплины'?<Subjects {...panel}/>:section==='План дня'?<Plan {...panel}/>:
-   section==='Активность'?<>
+   {section==='Доска работы'?<FieldWorkbench profile={profile} screen="Органайзер"/>:section==='Полевой журнал'?<FieldWorkbench profile={profile}/>:section==='Дисциплины'?<Subjects {...panel}/>:section==='План дня'?<Plan {...panel}/>:
+   section==='Активность'?<><FieldWorkbench profile={profile} screen="Поручения"/>
     <Switch items={['Все','Черновик','Отложено','Отменено','Журнал']} value={filter} set={setFilter}/>
     {filter==='Журнал'?logs.length?logs.map((l,i)=><p className="wsLine" key={i}>{l}</p>):<p className="blank">Действий пока нет</p>:<>
      {!jobs.some(j=>filter==='Все'||j.state===filter)&&<div className="sheet"><h2>Очередь пуста</h2><p>Здесь появятся сохранённые поручения.</p><button className="primary" onClick={()=>open('Астрид')}>Новое поручение</button></div>}

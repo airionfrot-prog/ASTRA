@@ -180,7 +180,7 @@ class CalendarMigrationAndIPC(unittest.TestCase):
                      'Europe/Moscow','2027-01-03T05:00:00+00:00','2027-01-03T06:00:00+00:00','x','x','demo')""")
             conn.commit();conn.close()
             with profile(folder) as db:
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],11)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],12)
                 old,=calendar_range(db,'2027-01-03','2027-01-04')['events']
                 self.assertEqual((old['id'],old['description']),('old',''))
             b,=folder.glob('backup-*.sqlite')

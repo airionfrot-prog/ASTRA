@@ -1,0 +1,175 @@
+package org.astrid.orbit;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.Color;
+import android.os.*;
+import android.speech.*;
+import android.view.*;
+import android.widget.*;
+import com.google.android.gms.wearable.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.json.*;
+
+public class Watch extends Activity implements MessageClient.OnMessageReceivedListener {
+  TextView status; ImageView face; boolean visible=false,off=false,approval=false,error=false; long lastReply=0,lastAttempt=0,pollUntil=0; String lastFace="", nodeId="";
+  LinearLayout body;
+  String active = null;
+  long elapsed = 0, stamp = 0;
+  boolean running = false;
+  Handler h = new Handler(Looper.getMainLooper());
+  Runnable update =
+      new Runnable() {
+        public void run() {
+          if(running && SystemClock.elapsedRealtime()-lastReply>15000){running=false;off=true;status.setText("Статус записи устарел · проверьте телефон");}
+          updateFace(); if(active==null && !approval && (running||SystemClock.elapsedRealtime()<pollUntil) && SystemClock.elapsedRealtime()-lastAttempt>5000)send("status","");
+          if (running)
+            status.setText(
+                "● REC "
+                    + (elapsed + (SystemClock.elapsedRealtime() - stamp)) / 1000
+                    + " с · телефон");
+          h.postDelayed(this, 1000);
+        }
+      };
+
+  int dp(int n) {
+    return Math.round(n * getResources().getDisplayMetrics().density);
+  }
+
+  void updateFace(){if(face==null)return;String state=MascotState.select(visible,running,off,active!=null,approval,error);if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state));}
+  void button(String t, Runnable fn) {
+    Button b = new Button(this);
+    b.setText(t);
+    b.setAllCaps(false);
+    b.setOnClickListener(v -> fn.run());
+    body.addView(b);
+  }
+
+  public void onCreate(Bundle b) {
+    super.onCreate(b);
+    ScrollView sc = new ScrollView(this);
+    body = new LinearLayout(this);
+    body.setOrientation(1);
+    int edge = (int) (getResources().getDisplayMetrics().widthPixels * .17);
+    body.setPadding(edge, dp(20), edge, dp(22));
+    body.setGravity(Gravity.CENTER_HORIZONTAL);
+    sc.setBackgroundColor(Color.BLACK);
+    sc.addView(body);
+    setContentView(sc);
+    status = new TextView(this);
+    status.setTextColor(Color.WHITE);
+    status.setText("ASTRID · Статус не получен");
+    body.addView(status);face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(face,new LinearLayout.LayoutParams(dp(64),dp(54)));updateFace();
+    button("Статус", () -> send("status", ""));
+    button("Запись на телефоне", () -> send("start", ""));
+    button("Отметка", () -> send("mark", ""));
+    button(
+        "Завершить",
+        () ->
+            new AlertDialog.Builder(this)
+                .setMessage("Остановить запись на телефоне?")
+                .setPositiveButton("Да", (d, w) -> send("stop", ""))
+                .setNegativeButton("Нет", null)
+                .show());
+    button("Ближайшее занятие", () -> send("lesson", ""));
+    button("Ближайшие задачи", () -> send("plan", ""));
+    button(
+        "Голосовая заметка",
+        () -> {
+          try {
+            startActivityForResult(
+                new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM),
+                5);
+          } catch (ActivityNotFoundException e) {
+            status.setText("Диктовка не установлена");
+          }
+        });
+  }
+
+  protected void onResume() {
+    super.onResume(); visible=true; lastReply=0;running=false;off=true;active=null;
+    Wearable.getMessageClient(this).addListener(this);
+    h.post(update);
+    send("status", "");
+  }
+
+  protected void onPause() {
+    Wearable.getMessageClient(this).removeListener(this);
+    h.removeCallbacks(update);
+    visible=false;updateFace();super.onPause();
+  }
+
+  void send(String op, String text) {
+    if(active!=null){status.setText("Предыдущий запрос ещё не подтверждён");return;}
+    lastAttempt=SystemClock.elapsedRealtime(); final String locating=UUID.randomUUID().toString();active=locating;error=false;approval=false;updateFace();
+    if(op.equals("start")||op.equals("stop"))pollUntil=lastAttempt+20000;
+    h.postDelayed(()->{if(locating.equals(active)){active=null;running=false;off=true;updateFace();status.setText("Сопряжение не подтверждено");}},8000);
+    Wearable.getNodeClient(this)
+        .getConnectedNodes()
+        .addOnSuccessListener(
+            nodes -> {
+              if(!locating.equals(active)||!visible)return;
+              if (nodes.size() != 1) {active=null;running=false;off=true;updateFace();
+                status.setText(
+                    nodes.isEmpty()
+                        ? "Телефон не подключён"
+                        : "Несколько узлов: оставьте нужный телефон");
+                return;
+              }
+              try {
+                String id = UUID.randomUUID().toString();nodeId=nodes.get(0).getId();
+                active = id;
+                JSONObject q = new JSONObject().put("id", id).put("op", op).put("text", text);
+                status.setText("Ожидаю телефон…");updateFace();
+                Wearable.getMessageClient(this)
+                    .sendMessage(
+                        nodes.get(0).getId(),
+                        "/astrid/v1/request",
+                        q.toString().getBytes(StandardCharsets.UTF_8))
+                    .addOnFailureListener(e -> {if(id.equals(active)){active=null;running=false;off=true;updateFace();status.setText("Нет подтверждения доставки");}});
+                h.postDelayed(
+                    () -> {
+                      if (id.equals(active)) {
+                        active=null;running = false;off=true;updateFace();
+                        status.setText("Телефон не подтвердил действие");
+                      }
+                    },
+                    8000);
+              } catch (JSONException e) {
+                active=null;error=true;updateFace();status.setText("Действие не подготовлено");
+              }
+            })
+        .addOnFailureListener(e -> {if(locating.equals(active)){active=null;running=false;off=true;updateFace();status.setText("Служба сопряжения недоступна");}});
+  }
+
+  public void onMessageReceived(MessageEvent m) {
+    if (!m.getPath().equals("/astrid/v1/reply")||!m.getSourceNodeId().equals(nodeId)) return;
+    try {
+      JSONObject r = new JSONObject(new String(m.getData(), StandardCharsets.UTF_8));
+      if (active == null || !active.equals(r.optString("id"))) return;
+      active = null;lastReply=SystemClock.elapsedRealtime();off=false;approval=!r.has("recording") || r.optBoolean("approvalRequired");error=false;
+      elapsed = r.optLong("elapsed");
+      stamp = SystemClock.elapsedRealtime();
+      running = r.optBoolean("recording") && !r.optBoolean("paused");
+      status.setText(r.optString("message"));updateFace();
+    } catch (JSONException ignored) {
+    }
+  }
+
+  protected void onActivityResult(int rq, int c, Intent d) {
+    super.onActivityResult(rq, c, d);
+    if (rq == 5 && c == RESULT_OK && d != null) {
+      ArrayList<String> r = d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+      if (r != null && !r.isEmpty())
+        new AlertDialog.Builder(this)
+            .setMessage(r.get(0))
+            .setPositiveButton("Сохранить на телефоне", (x, y) -> send("note", r.get(0)))
+            .setNegativeButton("Нет", null)
+            .show();
+    }
+  }
+}

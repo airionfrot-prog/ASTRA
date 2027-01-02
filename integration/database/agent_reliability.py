@@ -39,7 +39,7 @@ def is_mutation(request):
 
 def needs_brief(request):
     """Read-only calls do not recompute the expensive local context summary."""
-    return request.get('op') == 'brief' or is_mutation(request)
+    return request.get('op') == 'brief' or is_mutation(request) or (request.get('op')=='runtime' and request.get('action')=='context.set')
 
 
 def _digest(request):
@@ -113,6 +113,9 @@ def candidate_rows(db, scope, state, browsing, rid=None):
     marks = ','.join('?' for _ in streams)
     sql = "SELECT stream,object_id,status,revision,payload FROM astrid_objects WHERE stream IN ("+marks+")"
     args = list(streams)
+    sql += " AND coalesce(json_extract(payload,'$.private'),0)=0 AND coalesce(json_extract(payload,'$.excluded'),0)=0"
+    from core.application.runtime_exclusion import criteria
+    sql += ' AND '+criteria(db,'payload')
     if browsing and state != 'all':
         sql += " AND status=?"; args.append(state)
     if not browsing:

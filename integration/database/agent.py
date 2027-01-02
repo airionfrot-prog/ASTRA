@@ -126,7 +126,10 @@ def academic(db,req):
     key=course_id(db,req['course'])
     snap=snapshot(db,'memory')
     rows=snap.get('data',[])
-    active=[r for r in rows if r.get('course')==key and not r.get('pending') and not r.get('rejected')]
+    from core.application.runtime_exclusion import excluded
+    all_active=[r for r in rows if r.get('course')==key and not r.get('pending') and not r.get('rejected')]
+    active=[r for r in all_active if not r.get('private') and not r.get('excluded') and not excluded(db,r)]
+    if any(r.get('academic')=='progress' and r not in active for r in all_active):raise ValueError('not_found')
     logs=[r for r in active if r.get('academic')=='progress']
     require(len(logs)<=1,'conflict')
     course=db.execute('SELECT short_title FROM astrid_courses WHERE id=?',(key,)).fetchone()[0]
@@ -166,7 +169,8 @@ def day_plan(db,req):
     selected=(datetime.now(zone).date()+timedelta(days=int(raw=='tomorrow')) if raw in ('today','tomorrow') else day(raw))
     d=selected.isoformat()
     value=calendar_range(db,d,(selected+timedelta(days=1)).isoformat(),zone.key)
-    tasks=[dict(id=t['id'],title=t['title'],time=t['time'],minutes=t['minutes'],status=t['status'],revision=t['revision']) for t in value['tasks'][:100]]
+    from core.application.runtime_entities import sensitive
+    tasks=[dict(id=t['id'],title=t['title'],time=t['time'],minutes=t['minutes'],status=t['status'],revision=t['revision']) for t in value['tasks'][:100] if not sensitive(db,t['id'])]
     events=[dict(id=e['id'],subject=e['title'],room=e['location'],start=e['start'],end=e['end'],
                  allDay=e['allDay'],revision=e['revision'],timezone=e['timezone'],editable=e['editable']) for e in value['events'][:100]]
     return dict(date=d,tasks=tasks,events=events,organizer_synced=bool(snapshot(db,'organizer')['rev']),
@@ -297,7 +301,11 @@ def agent(db,req):
         from core.application.calendar_api import handle as calendar_handle, ACTIONS
         action=op.removeprefix('calendar_')
         require(action in ACTIONS,'action')
-        return calendar_handle(db,None,{**req,'action':action})
+        from core.application.runtime_entities import sensitive
+        if req.get('id') and action.startswith('task_') and sensitive(db,req['id']):raise ValueError('not_found')
+        result=calendar_handle(db,None,{**req,'action':action})
+        if action=='range':result['tasks']=[x for x in result['tasks'] if not sensitive(db,x['id'])]
+        return result
     if op=='agenda':
         return day_plan(db,req)
     if op in ('memory_save','document_create'):

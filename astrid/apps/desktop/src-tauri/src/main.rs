@@ -18,7 +18,7 @@ fn calendar(request: Value, state: tauri::State<'_, Mutex<Core>>) -> Result<Valu
     let failure = "Нет связи с ядром. Проверьте запуск Python и занятость демопрофиля.";
     let mut core = state.lock().map_err(|_| failure)?;
     let line = request.to_string();
-    if line.len() > 1048574 { return Err("Слишком большой запрос".into()); }
+    if line.len() > 1_099_998 { return Err("Слишком большой запрос".into()); }
     let input = core.child.stdin.as_mut().ok_or(failure)?;
     writeln!(input, "{}", line).map_err(|_| failure)?;
     let mut response = String::new();

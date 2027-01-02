@@ -8,7 +8,7 @@ export type CalendarEvent = {
 }
 export type CalendarTask = {id:string;revision:number;title:string;date:string;time:string;minutes:number|null;done:boolean}
 export type CalendarRange = {events:CalendarEvent[];tasks:CalendarTask[];start:string;end:string;timezone:string}
-export type CalendarMode = 'day'|'week'|'month'
+export type CalendarMode = 'day'|'week'|'month'|'year'|'list'|'school'|'timeline'
 export const MOSCOW='Europe/Moscow'
 export async function calendarRpc<T>(action:string, fields:Record<string,unknown>={}):Promise<T>{
   const r=await invoke<T&{error?:string;detail?:string}>('calendar',{request:{op:'calendar',action,...fields}})
@@ -24,6 +24,8 @@ export const todayIn=(timezone:string)=>Intl.DateTimeFormat('sv-SE',{timeZone:ti
 export const validZone=(tz:string)=>{try {new Intl.DateTimeFormat('ru',{timeZone:tz}); return true}catch{return false}}
 export function rangeFor(date:string,mode:CalendarMode){
   if(mode==='day')return {start:date,end:addDays(date,1),days:[date]}
+  if(mode==='year'){const year=Number(date.slice(0,4));const start=date.slice(0,4)+'-01-01',end=String(year+1).padStart(4,'0')+'-01-01';return {start,end,days:Array.from({length:12},(_,i)=>start.slice(0,5)+String(i+1).padStart(2,'0')+'-01')}}
+  if(mode==='list'||mode==='school'||mode==='timeline'){const start=mode==='school'?monday(date):date.slice(0,7)+'-01';const end=mode==='school'?addDays(start,7):addDays(start,new Date(Date.UTC(+start.slice(0,4),+start.slice(5,7),0)).getUTCDate());return {start,end,days:Array.from({length:Math.round((civil(end).getTime()-civil(start).getTime())/86400000)},(_,i)=>addDays(start,i))}}
   const start=mode==='week'?monday(date):monday(date.slice(0,7)+'-01')
   let length=7
   if(mode==='month'){
@@ -35,7 +37,8 @@ export function rangeFor(date:string,mode:CalendarMode){
   return {start,end:addDays(start,length),days:Array.from({length},(_,i)=>addDays(start,i))}
 }
 export function shiftPeriod(date:string,mode:CalendarMode,delta:number){
-  if(mode!=='month')return addDays(date,mode==='week'?delta*7:delta)
+  if(mode==='year')return shiftPeriod(date,'month',delta*12)
+  if(mode==='day'||mode==='week'||mode==='school')return addDays(date,mode==='day'?delta:delta*7)
   const d=civil(date.slice(0,7)+'-01'),n=civil(date).getUTCDate();d.setUTCMonth(d.getUTCMonth()+delta);const last=new Date(d);last.setUTCMonth(last.getUTCMonth()+1,0);d.setUTCDate(Math.min(n,last.getUTCDate()));return civilDate(d)
 }
 export function touchesDay(e:CalendarEvent,day:string){

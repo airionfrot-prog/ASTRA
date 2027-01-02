@@ -7,6 +7,8 @@
     "desktop": "tauri build --no-bundle"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
+    "@noble/hashes": "1.8.0",
     "@tauri-apps/api": "2.13.0",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-image": "3.35.3",
@@ -14,6 +16,9 @@
     "@tiptap/extension-text-align": "3.35.3",
     "@tiptap/react": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
+    "fflate": "0.8.2",
+    "pdfjs-dist": "4.10.38",
+    "quickjs-emscripten-core": "0.32.0",
     "react": "19.2.0",
     "react-dom": "19.2.0"
   },

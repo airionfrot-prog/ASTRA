@@ -1,0 +1,20 @@
+/* Optional device-side Web Speech. No service fallback, downloads or fabricated words. */
+(()=>{'use strict';const P=customElements.get('astrid-field').prototype,A=globalThis.AstridField,H=(t,v={})=>{let e=document.createElement(t);for(let[k,x]of Object.entries(v))if(k==='text')e.textContent=x;else e.setAttribute(k,x);return e}, old=P.record;
+P.record=async function(b,...x){await old.call(this,b,...x);const cap=this.cap;if(!cap)return;const self=this,SR=window.SpeechRecognition||window.webkitSpeechRecognition,sess=A.sessions.get(this.profile||'local'),db=sess?.db||this.db;
+const cmp=H('section'),out=H('p',{'aria-live':'polite'}),candidates=H('div');cmp.append(H('h3',{text:'Расшифровка во время записи'}));b.append(cmp);let rec=await A.get(db,cap.id);
+const update=(s='')=>{out.textContent=s||(cap.localSpeech?'Включён локальный русский ввод.':'Пакет речи не передаётся по сети.');const version=rec?.versions?.find(v=>v.source==='Локальный ввод · границы фразы приблизительны');candidates.replaceChildren(...(version?.rows||[]).slice(-5).map(r=>H('p',{text:A.time(r.start)+'  '+r.text})));};
+const dr=()=>{A.get(db,cap.id).then(x=>{rec=x;update(cap.localSpeech?.interim||'')}).catch(()=>{})};document.addEventListener('astrid:live-text',dr);this.releases.push(()=>document.removeEventListener('astrid:live-text',dr));cmp.append(out,candidates);update();
+if(!SR||!('processLocally' in SR.prototype)||typeof SR.available!=='function'){out.textContent='В этой оболочке нет подтверждённого локального потокового распознавания. Сохраните оригинал и используйте STT на ПК.';return}
+if(cap.localSpeech){cmp.append(this.btn('Выключить поток текста',()=>{cap.stopLocalSpeech();return this.paint()}));return}
+cmp.append(this.btn('Начать локальный поток текста',async()=>{
+ if(!cap.sourceTrack||cap.state!=='recording')throw Error('Сначала возобновите запись');let state=await SR.available({langs:['ru-RU'],processLocally:true});if(state!=='available')throw Error('Пакет русского языка не установлен на устройстве. Автоматической загрузки и передачи в облако нет.');const recognizer=new SR();recognizer.processLocally=true;if(recognizer.processLocally!==true)throw Error('Локальный режим не подтверждён');recognizer.lang='ru-RU';recognizer.continuous=true;recognizer.interimResults=true;
+ let tail=Promise.resolve(),previous=cap.elapsed(),t0=previous,t1=previous;const source='Локальный ввод · границы фразы приблизительны';cap.localSpeech={r:recognizer,interim:''};
+ const dispose=()=>{if(cap.localSpeech?.r===recognizer)cap.localSpeech=null;document.dispatchEvent(new Event('astrid:live-text'))};cap.stopLocalSpeech=()=>{try{recognizer.abort()}catch{}dispose()};
+ recognizer.onspeechstart=()=>{t0=cap.elapsed()};recognizer.onspeechend=()=>{t1=cap.elapsed()};recognizer.onresult=e=>{if(cap.state!=='recording'||!cap.localSpeech)return;let interim=[];
+ for(let i=e.resultIndex;i<e.results.length;i++){const result=e.results[i],s=result[0]?.transcript?.trim();if(!s)continue;if(!result.isFinal){interim.push(s);continue}
+ const end=Math.max(t1,cap.elapsed(),previous+.001),start=Math.min(end-.001,Math.max(previous,t0));const row={id:A.uuid(),start,end,text:s,uncertain:true,comment:'Границы фразы по времени записи; проверьте по звуку.'};previous=end;
+ tail=tail.then(()=>A.update(db,cap.id,x=>{let vs=x.versions||[],v=vs.find(v=>v.source===source);if(!v){v={id:A.uuid(),when:Date.now(),source,rows:[]};vs.push(v)}v.rows.push(row);return {...x,versions:vs}})).then(()=>document.dispatchEvent(new Event('astrid:live-text'))).catch(err=>self.announce(err.message,true))}
+ cap.localSpeech.interim=interim.join(' ');document.dispatchEvent(new Event('astrid:live-text'))};recognizer.onerror=e=>{dispose();if(self.isConnected)self.announce('Локальный ввод речи: '+e.error+'. Оригинал продолжает записываться.',true)};recognizer.onend=dispose;
+ try{recognizer.start(cap.sourceTrack)}catch(err){dispose();throw err}cap.ended.finally(()=>cap.stopLocalSpeech?.()).catch(()=>{});await self.paint();
+}));};
+})();
