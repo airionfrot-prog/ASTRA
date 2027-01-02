@@ -17,7 +17,8 @@ jobs:
   windows-x64:
     # Standard public-repository runners are free; do not use larger or private runners.
     if: github.repository == 'airionfrot-prog/ASTRA' && github.event.repository.private == false && github.ref == 'refs/heads/astra/astrid-calendar-penlab-20270101'
-    runs-on: windows-2025
+    # CPython 3.12 PCbuild officially selects the VS 2022 v143 toolset.
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
