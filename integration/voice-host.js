@@ -20,14 +20,18 @@ async function mediaOperation(cmd){
  }
  const j=imports.get(cmd.key)
  if(!j)throw Error('expired')
+ if(j.writing&&cmd.action!=='status')throw Error('busy')
  clearTimeout(j.timer)
  j.timer=setTimeout(()=>disposeLecture(j),180000)
  if(cmd.action==='close'){await disposeLecture(j);return {}}
  if(cmd.action==='write'&&!j.child){
   if(typeof cmd.data!=='string'||cmd.data.length>3200000||cmd.pos!==j.size||j.size>=2147483648)throw Error('input')
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(cmd.data)||cmd.data.length%4)throw Error('input')
   const data=Buffer.from(cmd.data,'base64')
-  j.size+=data.length
-  await appendFile(join(j.dir,'input'),data)
+  if(!data.length||j.size+data.length>2147483648)throw Error('input')
+  j.writing=true
+  try{await appendFile(join(j.dir,'input'),data);j.size+=data.length}
+  finally{j.writing=false}
   return {}
  }
  if(cmd.action==='run'&&j.size&&!j.child){
@@ -99,19 +103,24 @@ function parseNotebook(raw,fragment){
 }
 
 
-async function lectureModel(llm,cmd){
+async function lectureModel(llm,cmd,requestSignal){
  if(!llm)throw Error('no_model')
+ if(cmd.action!=='models'&&(cmd.action!=='notes'||cmd.optIn!==true||typeof cmd.body!=='string'||cmd.body.length>7500||!cmd.body.trim()||typeof cmd.provider!=='string'||typeof cmd.model!=='string'))throw Error('invalid')
+ const signal=requestSignal?AbortSignal.any([requestSignal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)
+ signal.throwIfAborted()
+ const providers=await llm.listProviders()
  const routes=[]
- for(const provider of await llm.listProviders()){
+ for(const provider of providers){
+  if(cmd.action==='notes'&&provider.id!==cmd.provider)continue
+  signal.throwIfAborted()
   let models
   try{models=await llm.listModels(provider.id)}catch{continue}
   for(const m of models)routes.push({provider:provider.id,model:m.id,label:m.name||m.id})
  }
+ signal.throwIfAborted()
  if(cmd.action==='models')return {routes}
- if(cmd.action!=='notes'||cmd.optIn!==true||typeof cmd.body!=='string'||cmd.body.length>7500||!cmd.body.trim())throw Error('invalid')
  const route=routes.find(r=>r.model===cmd.model&&r.provider===cmd.provider)
  if(!route)throw Error('no_model')
- const signal=AbortSignal.timeout(60000)
  const call=await llm.prepareCall({provider:route.provider,model:route.model,maxTokens:3000,...(/deepseek/i.test(route.provider)?{reasoningEffort:"off"}:{})},signal)
  const options={...call.config,system:notesInstruction,messages:[{id:randomUUID(),role:'user',source:{kind:'astrid-lecture'},content:[{type:'text',text:JSON.stringify({fragment:cmd.body.split('\n').map((v,i)=>'['+i+'] '+v).join('\n'),previous:String(cmd.previous||'').slice(-420),draft:cmd.final!==true})}]}],signal,purpose:'astrid-lecture'}
  const blocks=new Map()

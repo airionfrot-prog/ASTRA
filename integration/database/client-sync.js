@@ -1,6 +1,11 @@
  function connectDatabase(){
   const desktop=location.protocol==='dsh-app:'&&location.hostname==='app'
   if(!desktop&&(!['localhost','127.0.0.1','[::1]'].includes(location.hostname)||!/^https?:$/.test(location.protocol)))return
+ function canonical(value){
+  if(Array.isArray(value))return '['+value.map(canonical).join(',')+']'
+  if(value!==null&&typeof value==='object')return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}'
+  return JSON.stringify(value)
+ }
  function initialUnion(local,remote){
   const merged=remote.slice()
   for(const item of local){
@@ -11,27 +16,51 @@
    if(r.academic==='progress'&&item.academic==='progress'){
     const combine=(a=[],b=[])=>{
      let n=0
-     while(n<a.length&&n<b.length&&JSON.stringify(a[n])===JSON.stringify(b[n]))n++
-     return [...a,...b.slice(n)]
+     while(n<a.length&&n<b.length&&canonical(a[n])===canonical(b[n]))n++
+     if(n<Math.min(a.length,b.length))throw Error('conflict')
+     return a.length>=b.length?a:b
     }
+    const rest=({id,grades,tests,...others})=>others
+    if(canonical(rest(item))!==canonical(rest(r)))throw Error('conflict')
     merged[i]={...item,...r,grades:combine(item.grades,r.grades),tests:combine(item.tests,r.tests)}
-   }else if(JSON.stringify(r,Object.keys(r).sort())!==JSON.stringify(item,Object.keys(item).sort()))throw Error('conflict')
+   }else if(canonical(r)!==canonical(item))throw Error('conflict')
   }
   return merged
  }
 
   const keys={library:'astrid.v1.library',memory:'astrid.v1.memory',organizer:'astrid.v1.organizer',study:'astrid.v1.study',workspace:'astrid.v1.workspace',widgets:'astrid.companion.widgets.v1',navigation:'astrid.navigation.v2'}
   const meta='astrid.db.revisions.v1',names=Object.keys(keys),seen={},rev={},blocked=new Set()
+  const uncertainKey='astrid.db.uncertain.v1'
+  const uncertain=new Set()
+  try{for(const k of JSON.parse(localStorage.getItem(uncertainKey)||'[]'))if(names.includes(k)){uncertain.add(k);blocked.add(k)}}catch{}
+  const uncertainError=e=>['mutation_status_unknown','request_conflict','409'].includes(e?.message)
+  function rememberUncertain(keysToBlock){for(const k of keysToBlock){uncertain.add(k);blocked.add(k)}try{localStorage.setItem(uncertainKey,JSON.stringify([...uncertain]))}catch{}report('uncertain')}
+  let uncertainCheckedAt=0
+  async function reconcileUncertain(){
+   if(!uncertain.size||Date.now()-uncertainCheckedAt<10000)return
+   uncertainCheckedAt=Date.now()
+   const remote=await rpc({op:'read',names:[...uncertain]})
+   if(closed)return
+   for(const k of [...uncertain]){
+    const current=get(k),db=remote[k]
+    // Only confirmed identical content releases the block. Divergence retains both local and remote data.
+    if(!db)continue
+    try{if(canonical(JSON.parse(current??'[]'))!==canonical(db.data))continue}catch{continue}
+    rev[k]=db.rev;seen[k]=current;uncertain.delete(k);blocked.delete(k)
+   }
+   try{localStorage.setItem(uncertainKey,JSON.stringify([...uncertain]))}catch{}
+   report(uncertain.size?'uncertain':blocked.size?'conflict':'synced')
+  }
   let lastRead=0,serial=-1,busy=false,closed=false,retry=0
   function report(status){
    document.documentElement.dataset.astridStorage=status
    window.dispatchEvent(new CustomEvent('astrid:database',{detail:{status,conflicts:[...blocked]}}))
   }
   async function rpc(body){
-   const res=await fetch('/api/astrid-local/v1',{method:'POST',headers:{'Content-Type':'application/json','X-Astrid-Local':desktop?'desktop-v1':'1'},body:JSON.stringify(body),redirect:'error',cache:'no-store'})
-   if(!res.ok)throw Error(String(res.status))
-   const r=await res.json()
-   if(!r.ok)throw Error('offline')
+   let res
+   try{res=await fetch('/api/astrid-local/v1',{method:'POST',headers:{'Content-Type':'application/json','X-Astrid-Local':desktop?'desktop-v1':'1'},body:JSON.stringify(body),redirect:'error',cache:'no-store'})}catch(error){if(body.op==='sync')throw Error('mutation_status_unknown');throw error}
+   const r=await res.json().catch(()=>null)
+   if(!res.ok||!r?.ok){if(body.op==='sync'&&(!r||res.status>=500||res.status===408))throw Error('mutation_status_unknown');throw Error(r?.error||String(res.status)||'offline')}
    return r.value
   }
   const get=k=>localStorage.getItem(keys[k])
@@ -134,7 +163,7 @@
    const [b,l,r]=[base,local,remote].map(a=>new Map(a.map(x=>[x.id,x])))
    const output=[]
    for(const id of new Set([...l.keys(),...r.keys()])){
-    const before=JSON.stringify(b.get(id)),left=JSON.stringify(l.get(id)),right=JSON.stringify(r.get(id))
+    const before=canonical(b.get(id)),left=canonical(l.get(id)),right=canonical(r.get(id))
     if(left!==before&&right!==before&&left!==right)throw Error('conflict')
     const row=left!==before?l.get(id):r.get(id)
     if(row)output.push(row)
@@ -196,6 +225,7 @@
      let hydrated=false
      for(const k of missing){
       const db=remote[k]
+      if(uncertain.has(k)){rev[k]=db.rev;continue}
       if(!db.rev&&get(k)===null&&['memory','study','workspace','organizer','library'].includes(k)){localStorage.setItem(keys[k],'[]');if(k==='library')seen[k]='[]'}
       if(db.rev&&!saved[k]&&get(k)!==null&&['memory','study','workspace','organizer','library'].includes(k)){
        try{
@@ -219,10 +249,13 @@
      }
      if(hydrated)window.dispatchEvent(new Event('astrid:data'))
     }
+    await reconcileUncertain()
+    if(closed)return
     const raw={},changes={}
     for(const k of names){
+     if(blocked.has(k))continue
      const value=get(k)
-     if(value===null&&!rev[k]&&['memory','study','workspace','organizer','library'].includes(k)){
+     if(value===null&&seen[k]!==null&&!rev[k]&&['memory','study','workspace','organizer','library'].includes(k)){
       changes[k]={data:[],rev:0};raw[k]=null;continue
      }
      if(value===null||seen[k]===value||blocked.has(k))continue
@@ -236,10 +269,11 @@
       if(closed)return
       Object.assign(rev,result);Object.assign(seen,raw)
      }catch(e){
-      if(e.message!=='409')throw e
-      for(const k of dirty){
+      if(uncertainError(e)){rememberUncertain(dirty)}
+      else if(e.message!=='conflict')throw e
+      else for(const k of dirty){
        try{const r=await rpc({op:'sync',changes:{[k]:changes[k]}});rev[k]=r[k];seen[k]=raw[k]}
-       catch(err){if(err.message==='409'){try{await rebase(k,raw[k])}catch{blocked.add(k)}}else throw err}
+       catch(err){if(uncertainError(err)){rememberUncertain([k])}else if(err.message==='conflict'){try{await rebase(k,raw[k])}catch(rebaseError){if(uncertainError(rebaseError))rememberUncertain([k]);else blocked.add(k)}}else throw err}
       }
      }
     }
@@ -260,10 +294,10 @@
     }
     if(dirty.length||missing.length){
      await metadata()
-     report(blocked.size?'conflict':'synced')
+     report(uncertain.size?'uncertain':blocked.size?'conflict':'synced')
     }
     void scanFiles()
-   }catch{retry=Date.now()+15000;report('local-only')}
+   }catch{retry=Date.now()+15000;report(uncertain.size?'uncertain':'local-only')}
    finally{busy=false}
   }
   let watching=false
@@ -280,7 +314,7 @@
     }
    }catch{}finally{watching=false}
   }
-  const flush=()=>{tick(serial>=0?serial:undefined);watch()}
+  const flush=()=>{retry=0;uncertainCheckedAt=0;tick(serial>=0?serial:undefined);watch()}
   window.addEventListener('astrid:flush',flush)
 
   let lastPulse=0
@@ -289,7 +323,8 @@
    lastPulse=Date.now();if(document.querySelector('.awWriterFrame')&&serial>=0){watch();tick(serial)}else tick()
   },500)
   window.addEventListener('astrid:data',flush)
-  window.addEventListener('pagehide',tick)
+  const flushOnHide=()=>{tick().catch(()=>{})}
+  window.addEventListener('pagehide',flushOnHide)
   tick()
-  return ()=>{closed=true;if(window.astridFilesV10===filesAPI)delete window.astridFilesV10;window.removeEventListener('astrid:data',flush);window.removeEventListener('astrid:flush',flush);clearInterval(timer);window.removeEventListener('pagehide',tick)}
+  return ()=>{closed=true;if(window.astridFilesV10===filesAPI)delete window.astridFilesV10;window.removeEventListener('astrid:data',flush);window.removeEventListener('astrid:flush',flush);clearInterval(timer);window.removeEventListener('pagehide',flushOnHide)}
  }

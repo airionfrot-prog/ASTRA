@@ -3,6 +3,7 @@ from datetime import date,time
 from uuid import uuid4
 import json
 from core.application.universe import snapshot,sync
+from core.application.agent_reliability import candidate_rows
 
 SCOPES=('memory','organizer','study','workspace')
 TASKS=('task','note','goal','project')
@@ -56,7 +57,12 @@ def validate(db,scope,fields,old):
         fields={**fields,'kind':TASKS.index(fields['kind'])+2}
     row={**old,**fields}
     if not old:
-        row.update(id=str(uuid4()),date=fields.get('date',date.today().isoformat()))
+        default_date=date.today().isoformat()
+        if scope=='organizer':
+            from datetime import datetime
+            from core.domain.lesson import ZONE
+            default_date=datetime.now(ZONE).date().isoformat()
+        row.update(id=str(uuid4()),date=fields.get('date',default_date))
     if scope=='memory' and fields.get('course'):
         row.update(academic='material',collection=db.execute('SELECT short_title FROM astrid_courses WHERE id=?',(row['course'],)).fetchone()[0])
     if scope=='workspace':
@@ -120,7 +126,10 @@ def academic(db,req):
     key=course_id(db,req['course'])
     snap=snapshot(db,'memory')
     rows=snap.get('data',[])
-    active=[r for r in rows if r.get('course')==key and not r.get('pending') and not r.get('rejected')]
+    from core.application.runtime_exclusion import excluded
+    all_active=[r for r in rows if r.get('course')==key and not r.get('pending') and not r.get('rejected')]
+    active=[r for r in all_active if not r.get('private') and not r.get('excluded') and not excluded(db,r)]
+    if any(r.get('academic')=='progress' and r not in active for r in all_active):raise ValueError('not_found')
     logs=[r for r in active if r.get('academic')=='progress']
     require(len(logs)<=1,'conflict')
     course=db.execute('SELECT short_title FROM astrid_courses WHERE id=?',(key,)).fetchone()[0]
@@ -152,16 +161,18 @@ def academic(db,req):
 
 
 def day_plan(db,req):
-    from datetime import timedelta
+    from datetime import datetime, timedelta
+    from core.application.calendar_api import calendar_range
+    from core.application.calendar_time import tz, day, DEFAULT_ZONE
+    zone=tz(req.get('timezone',DEFAULT_ZONE))
     raw=req.get('date','today')
-    d=(date.today()+timedelta(days=int(raw=='tomorrow')) if raw in ('today','tomorrow')
-       else date.fromisoformat(raw)).isoformat()
-    tasks=[dict(id=k,title=t,time=clock,minutes=n,status=s) for k,t,clock,n,s in db.execute(
-        'SELECT object_id,title,clock,minutes,status FROM astrid_agenda WHERE event_day=? ORDER BY clock,object_id LIMIT 100',(d,))]
-    events=[dict(id=k,subject=t,room=r,start=a,end=b) for k,t,r,a,b in db.execute(
-        """SELECT id,subject,room,start_local,end_local FROM occurrences
-           WHERE deleted_at IS NULL AND substr(start_local,1,10)<=? AND
-           (substr(start_local,1,10)=? OR end_local>?) ORDER BY starts_at LIMIT 100""",(d,d,d+'T00:00:00'))]
+    selected=(datetime.now(zone).date()+timedelta(days=int(raw=='tomorrow')) if raw in ('today','tomorrow') else day(raw))
+    d=selected.isoformat()
+    value=calendar_range(db,d,(selected+timedelta(days=1)).isoformat(),zone.key)
+    from core.application.runtime_entities import sensitive
+    tasks=[dict(id=t['id'],title=t['title'],time=t['time'],minutes=t['minutes'],status=t['status'],revision=t['revision']) for t in value['tasks'][:100] if not sensitive(db,t['id'])]
+    events=[dict(id=e['id'],subject=e['title'],room=e['location'],start=e['start'],end=e['end'],
+                 allDay=e['allDay'],revision=e['revision'],timezone=e['timezone'],editable=e['editable']) for e in value['events'][:100]]
     return dict(date=d,tasks=tasks,events=events,organizer_synced=bool(snapshot(db,'organizer')['rev']),
                 scope='Локальный профиль ASTRID, без университетского портала')
 
@@ -286,6 +297,15 @@ def agent(db,req):
     scope=req.get('space','all')
     if op in ('grade_add','study_progress'):
         return academic(db,req)
+    if isinstance(op,str) and op.startswith('calendar_'):
+        from core.application.calendar_api import handle as calendar_handle, ACTIONS
+        action=op.removeprefix('calendar_')
+        require(action in ACTIONS,'action')
+        from core.application.runtime_entities import sensitive
+        if req.get('id') and action.startswith('task_') and sensitive(db,req['id']):raise ValueError('not_found')
+        result=calendar_handle(db,None,{**req,'action':action})
+        if action=='range':result['tasks']=[x for x in result['tasks'] if not sensitive(db,x['id'])]
+        return result
     if op=='agenda':
         return day_plan(db,req)
     if op in ('memory_save','document_create'):
@@ -326,11 +346,9 @@ def agent(db,req):
         require(state in ('active','pending','deleted','rejected','done','all'))
         offset=req.get('offset',0)
         require(type(offset) is int and offset>=0)
-        args=[] if browsing else [req['id']]
-        clause='' if browsing else ' AND object_id=?'
-        sql="""SELECT stream,object_id,status,revision,payload FROM astrid_objects
-            WHERE stream IN ('memory','organizer','study','workspace')"""+clause+' ORDER BY modified DESC,oid DESC'
-        for stream,rid,status,revision,payload in db.execute(sql,args):
+        if not browsing:
+            require(isinstance(req.get('id'),str) and bool(req['id']))
+        for stream,rid,status,revision,payload in candidate_rows(db,scope,state,browsing,req.get('id')):
             row=json.loads(payload)
             section=scope_of(stream,row)
             if scope not in ('all',section) and not (browsing and scope=='study' and section=='workspace' and row.get('course')):
@@ -342,9 +360,10 @@ def agent(db,req):
                     continue
                 if req.get('course') and req['course']!=row.get('course'):
                     continue
-                text=' '.join(str(row.get(k,'')) for k in ('id','text','name','source','project','collection','course','date','context','type')).casefold()
-                if not all(t in text for t in terms):
-                    continue
+                if terms:
+                    text=' '.join(str(row.get(k,'')) for k in ('id','text','name','source','project','collection','course','date','context','type')).casefold()
+                    if not all(t in text for t in terms):
+                        continue
                 objects.append(dict(space=section,id=rid,status=status,revision=revision,
                                     project=row.get('project'),folderId=row.get('folderId',''),path=paths.get(row.get('folderId'),[]),
                                     title=(row.get('name') or row.get('text',''))[:160],date=row.get('date'),course=row.get('course')))

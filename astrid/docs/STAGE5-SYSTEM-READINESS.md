@@ -1,0 +1,39 @@
+# Stage5 — готовность рабочего места, целостность локальных моделей, worker
+
+## Диагностика, не автоматическая установка
+`op:runtime, action:system.setup` — owner-only чтение фактов о текущем профиле, SQLite/FTS, недавнем heartbeat worker, установленной зависимости Office/FFmpeg/Tesseract, локальных проверенных файлах моделей, конфигурации сервисов, фактическом наличии и версии известных DSH-плагинов. Ответ `{platform,host,profileMode,items,modelAssets,plugins,nativeInstall,selfCheck}`. Элемент `{id,title,status,reason,actions,details}`. `ready` для зависимости означает ровно указанную проверку, не запуск устройства или внешнего сервиса. Для девяти pinned DSH пакетов проверяется конкретный package.json version и SHA главного JS entry из DSH-EXTERNAL-CONTRACTS.json, если установленный host или оператор предоставил `ASTRID_DSH_NODE_MODULES` (абсолютный node_modules root). `loaded:null` — не утверждение runtime activation. GigaAM 0.4.0 official source tag имеет auto-setup только macOS ARM; Windows требует отдельно подготовленный официальный runtime. Никакого скачивания весов/лицензий, токенов, пользовательских каталогов, автоматического входа или данных аккаунтов.
+
+## Явный профиль и локальная очередь
+DSH launcher задаёт абсолютный `ASTRID_DATA_DIR` для **конкретного** профиля; прямой DSH host/bridge без него отдаёт `profile_not_selected`, исключая тихое открытие `.dsh/profiles/desktop`. Даже при такой блокировке `system.setup` возвращает статус `not-selected` без открытия БД. Нативный Desktop показывает source-tree/демо или явно выбранный профиль; новый установщик/упакованный sidecar не принят. Не переносите существующие данные между профилями автоматически.
+Worker доступен отдельно от открытого окна (explicit user run):
+```
+# из astrid/ с тем же доверенным Python и выбранным абсолютным каталогом
+python -m core.api.runtime_worker --profile <absolute-profile> --status
+python -m core.api.runtime_worker --profile <absolute-profile> --once
+python -m core.api.runtime_worker --profile <absolute-profile>
+```
+Либо заданный `ASTRID_DATA_DIR`; без выбора не открывается никакой профиль. Отдельная SQLite gate предотвращает параллельные workers; `--once` сообщает только worked/busy/migrationPending, не содержимое работы. `worker-health.json` содержит только recent heartbeat, mode, служебные pid/time и phase; system.setup проверяет freshness и реальный процесс, не публикует pid/путь. Длительный активный вызов может задержать heartbeat — не считаем это подтверждением полной остановки. Нет автоматического создания Windows service/startup, запуска ПК или несанкционированных действий. Standalone worker обрабатывает уже поставленные локальные задачи с прежними проверками и owner consent; модельный provider DSH требует реально запущенного официального host.
+
+## Локальные модели: фиксированные роли, SHA и receipt
+Не переходить на выполнение pickle/SentenceTransformer custom modules или произвольного модельного файла. `ASTRID_EMBEDDING_DIR` — абсолютный каталог, `ASTRID_EMBEDDING_VERSION` явная версия (до 100 знаков), optional зависимости `requirements-embeddings.txt` (`onnx`, `onnxruntime`, `tokenizers`). `ASTRID_TINYASR_ROOT` абсолютный операторский каталог (либо штатный известный TinyASR root), parser `requirements-model-verification.txt`. Нужны доверенные самостоятельно полученные expected SHA-256, а не хэш неизвестного файла с обещанием "оригинальность".
+
+| Asset ID|Роли и фиксированные файлы|
+|---|---|
+|embedding|model= model_quint8_avx2.onnx, tokenizer=tokenizer.json|
+|tinyasr-batch|binary= выбранный tinyasr_transcribe/astrid_transcribe, asr=en-ru-uk.tzf, vad=silero_vad.onnx, paragraph=tinypar.tpar|
+|tinyasr-live|binary= выбранный tinyasr_stream/astrid_transcribe, asr=en-ru-uk.tzf, vad=silero_vad.onnx|
+
+Owner APIs:
+- `model.assets.get` → `{items:[{id,title,status,reason,roles:[{role,filename,bytes,expectedSha256?,actualSha256?,format?}],verifiedAt?,manifestDigest?,publisherVerified:false}]}`.
+- `model.assets.verify {assetId,expected:{role:SHA256,...},confirm:'verify-local-model-assets',requestId}` → `{asset,verified}`. Все роли обязательны. Ограничения размеров, no symbolic/reparse escape внутри зафиксированного root, хэш каждого файла с одного file descriptor и сверкой до/после. Проверка не запускает binary. ONNX protobuf читается из памяти, рекурсивно запрещается external_data (включая nested tensor attributes); tokenizer JSON должен десериализоваться; TinyASR TZF1–7 / TPAR4 и executable PE/ELF/Mach-O — header sanity, не гарантия функциональности бинарника. Receipt записывает только expected SHA, file stamp и формат/opaque scope digest (без пути), не модельные байты.
+- `model.assets.forget {assetId,confirm:'forget-local-model-verification',requestId}` отзывает проверку, не удаляет файлы.
+- `model.assets.check` — внутренний worker-only, публичный/agent RPC запрещён. При старте полная SHA-перепроверка; при live lease renewal — актуальность receipt+metadata. Embedding encoder получает именно проверенные in-memory байты, tag индекса включает version+manifest digest (старые векторы не смешиваются с новой моделью). Реальный idle timer выгружает локальную модель спустя 90 сек; отозванный/изменённый model set не используется. Если зависимость/веса отсутствуют, search остаётся FTS; нет тихого загрузчика или смены провайдера.
+- DSH live/file STT проверяет точный executable name и model receipt, получает единственную lease тяжёлой операции (archive/OCR/TTS/embedding/DSH local), периодически продлевает только свой token, прекращает будущие кадры при потере проверки/lease. Активный нативный subprocess не является полноценной песочницей от вредоносного системного ПО; его подлинность/зависимости определяет владелец, проверка SHA/header не гарантирует безопасность произвольного executable. Целевой реальный TinyASR – отдельная приёмка с доверенными весами, без скачивания в тестах.
+
+Пройдено: искусственный рабочий ONNX graph + tokenizer, ORT CPU вычисление и SQLite semantic index; wrong hash/новый файл/отзыв/alias/ONNX external_data, реальное исполнение idle timer; fixture header TinyASR проверен без запуска; фактический установленный HTTP bridge отклонил неподтверждённый live/file STT и unbound profile, не открыв старую базу; standalone worker — реальный процесс `--once` и проверка статуса. Внешняя смысловая точность эмбеддингов и TinyASR не измерялась. Для отдельно согласованного optional genuine model QA: `ASTRID_QA_EMBEDDING_HASHES`, `ASTRID_QA_TINYASR_BATCH_HASHES`, `ASTRID_QA_TINYASR_LIVE_HASHES` JSON expected SHA from trusted operator + прежние явные model/WAV env; без них эти тесты skipped, а не PASS.
+
+Первичные форматы: [официальный ONNX External Data](https://onnx.ai/onnx/repo-docs/ExternalData.html), [ONNX pinned parser 1.24.0](https://pypi.org/project/onnx/1.24.0/), TinyASR official pinned inspected commit 82df8aaa266baacd80f54f80459028dd24e55b31: [TZF](https://github.com/dkaraush/tinyasr/blob/82df8aaa266baacd80f54f80459028dd24e55b31/src/model.rs#L272-L327), [TPAR4](https://github.com/dkaraush/tinyasr/blob/82df8aaa266baacd80f54f80459028dd24e55b31/src/tinypar.rs#L195-L220). Не распространяем ни веса, ни чужие ключи/данные.
+
+Desktop direct source-tree entry point likewise rejects relative ASTRID_DATA_DIR and review+owner selection; Windows main.rs sets WEBVIEW2_USER_DATA_FOLDER before WebView creation to a subfolder of exactly that profile. [Microsoft official WebView2 environment contract](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/webview2-idl?view=webview2-1.0.2478.35). Python profile selection unit passed; native Rust/WebView2 build and actual profile isolation on Windows still require native acceptance. Existing draft stores are never silently moved.
+
+FFmpeg archive admission follows the explicitly selected executable, checks a real local version probe in setup and rejects absent executable/LFS pointer. A verified TinyASR file set alone is not sufficient for archive availability.

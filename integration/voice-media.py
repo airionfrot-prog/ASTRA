@@ -1,14 +1,18 @@
 """Turn a local media upload into seekable Opus and timed TinyASR blocks."""
-import json, os, sys, subprocess, audioop
+import json, os, sys, subprocess, shutil, math, array
 from pathlib import Path
 
 directory=Path(sys.argv[1])
-ffmpeg=Path(__file__).with_name('ffmpeg.exe')
-models=Path.home()/'.dsh/dsh-runtimes/tinyasr/src-repo/models'
-tiny=models.parent/'target/release/tinyasr_transcribe.exe'
+# LFS may leave a pointer instead of the bundled Windows binary.
+bundled=Path(__file__).with_name('ffmpeg.exe')
+is_binary=bundled.is_file() and bundled.stat().st_size>10000
+ffmpeg=os.environ.get('ASTRID_FFMPEG') or (str(bundled) if os.name=='nt' and is_binary else shutil.which('ffmpeg') or str(bundled))
+runtime=Path(os.environ.get('ASTRID_TINYASR_ROOT') or Path.home()/'.dsh/dsh-runtimes/tinyasr/src-repo')
+models=runtime/'models'
+tiny=runtime/'target'/'release'/('tinyasr_transcribe.exe' if os.name=='nt' else 'tinyasr_transcribe')
 pcm=directory/'block.f32'
 output=directory/'stream.webm'
-flags=subprocess.CREATE_NO_WINDOW
+flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
 def report(**data):
     print(json.dumps(data,ensure_ascii=True),flush=True)
 
@@ -34,7 +38,7 @@ def main():
                 block=stream.stdout.read(6400)
                 if not block:break
                 samples.extend(block)
-                volume=audioop.rms(convert(block),2)
+                volume=rms(block)
                 peaks.append(min(100,int(100*(volume/11000)**.5)))
                 length+=len(block)
                 if length>64000*14400 or output.exists() and output.stat().st_size>134217728:raise ValueError('limit')
@@ -49,9 +53,15 @@ def main():
         finally:
             if stream.poll() is None:stream.kill()
 
-def convert(block):
-    import array
-    return array.array('h',(int(max(-1,min(1,x))*32767) for x in array.array('f',block))).tobytes()
+def rms(block):
+    # ffmpeg emits little-endian float32. Avoid removed audioop dependency (Python >= 3.13).
+    samples=array.array('f')
+    samples.frombytes(block)
+    if sys.byteorder!='little':
+        samples.byteswap()
+    if not samples:
+        return 0
+    return math.isqrt(sum(int(max(-1,min(1,x))*32767)**2 for x in samples)//len(samples))
 
 try:
     main()

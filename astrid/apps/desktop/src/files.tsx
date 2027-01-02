@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {NotePaper, emptyWrapper, starterFromText, type NoteWrapper} from './notes'
 import {NoteEditor} from './editor'
+import {noteDraftKey} from './note-draft'
 
 async function request<T>(action:string, fields:Record<string,string>):Promise<T>{
   const response=await invoke<T & {error?:string}>('calendar',{request:{action,...fields}})
@@ -42,7 +43,7 @@ function formatLabel(item:{kind:string,format?:string}){
   return item.format==='rich'?'Конспект':'Заметка'
 }
 
-export function Materials({lesson}:{lesson:string}){
+export function Materials({lesson,profile='demo'}:{lesson:string,profile?:string}){
   const [items,setItems]=useState<Item[]>([])
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
@@ -51,6 +52,7 @@ export function Materials({lesson}:{lesson:string}){
   const [opened,setOpened]=useState<Content>()
   const [editing,setEditing]=useState<NoteWrapper>()
   const [base,setBase]=useState('')
+  const [draftOrigin,setDraftOrigin]=useState('new')
   const [initialSource,setInitialSource]=useState('')
   const [importState,setImportState]=useState<ImportState>()
   const [importError,setImportError]=useState('')
@@ -151,7 +153,7 @@ export function Materials({lesson}:{lesson:string}){
         content?.kind==='note'?(content.title||'Конспект'):'Конспект',content?.kind==='source')
     }
     setEditing(wrapper)
-    setBase(latest?.id||'')
+    setBase(latest?.id||'');setDraftOrigin(content?.id||'new')
     setInitialSource(content?.kind==='source'?content.id:content?.source||'')
     setMode('edit');setError('');setMessage('')
     if(!modal.current?.open)modal.current?.showModal()
@@ -159,13 +161,13 @@ export function Materials({lesson}:{lesson:string}){
   }
 
   async function saveDoc(wrapper:NoteWrapper, source:string){
-    await run(async()=>{
+    let saved=false;await run(async()=>{
       const result=await request<Listing>('save_doc',{lesson,base,source,doc:JSON.stringify(wrapper)})
       setItems(result.items)
-      setMessage(result.duplicate?'Изменений нет.':'Редакция конспекта сохранена.')
+      setMessage(result.duplicate?'Изменений нет.':'Редакция конспекта сохранена.');saved=true
       setMode('view');setEditing(undefined)
       modal.current?.close()
-    })
+    });return saved
   }
 
   function exportText(item:string){
@@ -218,10 +220,10 @@ export function Materials({lesson}:{lesson:string}){
     <dialog className={mode==='edit'?'reader editor-dialog':'reader'} ref={modal} aria-label="Материал занятия" onCancel={e=>{if(busy)e.preventDefault()}}>
       <button type="button" className="close" aria-label="Закрыть" disabled={busy} onClick={()=>{closeReader();modal.current?.close()}}>×</button>
       {mode==='edit'&&editing?<>
-        <small>Конспект / Демо</small><h2>Редактор конспекта</h2>
+        <small>Конспект / локальный редактор</small><h2>Редактор конспекта</h2>
         <NoteEditor key={editing.doc.content.map(b=>b.attrs?.blockId).join('|')+':'+base} initial={editing}
-          base={base} sources={sources} initialSource={initialSource} busy={busy}
-          onSave={(wrapper,source)=>void saveDoc(wrapper,source)}
+          base={base} draftKey={noteDraftKey(profile,lesson)} draftOrigin={draftOrigin} sources={sources} initialSource={initialSource} busy={busy}
+          onSave={saveDoc}
           onCancel={()=>{if(busy)return;if(opened){setMode('view');setEditing(undefined);setError('')}else{modal.current?.close();closeReader()}}}/>
       </>:opened&&<>
         <small>{formatLabel(opened)} / Редакция {opened.revision}</small>

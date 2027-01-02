@@ -16,11 +16,55 @@ from core.application.study import STUDY_ACTIONS, handle as study_action, list_b
 from core.adapters.storage import profile, backup
 from core.application.calendar import apply, agenda, compact, snapshot, month_overview
 from core.domain.lesson import normalize, ZONE
+from core.application.calendar_time import CalendarError
+from core.application.runtime_entities import RuntimeProblem
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def dispatch(db, folder, request):
+    if isinstance(request,dict) and request.get('op')=='dsh_session':
+        if request.get('action') in ('status','unbind'):return {'available':False,'bound':False,'reason':'dsh_host_required'}
+        return {'error':'dsh_host_required'}
+    if isinstance(request,dict) and request.get('op')=='worker_restart':
+        return {'error':'supervised_dsh_worker_required'}
+    if isinstance(request,dict) and request.get('op')=='office_web':
+        from core.application.office_web import handle as office_web
+        return office_web(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='office_handoff':
+        from core.application.office_handoff import handle as office_handoff
+        return office_handoff(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='restore':
+        from core.application.profile_restore import handle as restore_handle
+        return restore_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='plotter':
+        from core.application.plotter_preview import handle as plotter_handle
+        return plotter_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='asset':
+        from core.application.library import asset
+        if request.get('action') not in ('stat','get','put','finish'):raise ValueError('action')
+        return asset(db,request)
+    if isinstance(request,dict) and request.get('op')=='assessment':
+        from core.application.study_assessment import handle as assessment
+        return assessment(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='browser':
+        from core.application.scoped_browser import handle as browser_handle
+        return browser_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='author':
+        from core.application.office_author import handle as office_author
+        return office_author(db,request)
+    if isinstance(request,dict) and request.get('op')=='project':
+        from core.application.project_console import handle as project_handle
+        return project_handle(folder,request,db=db)
+    if isinstance(request,dict) and request.get('op')=='telegram':
+        from core.application.telegram_personal import handle as td_handle
+        return td_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='runtime':
+        from core.application.runtime import handle as runtime_handle
+        return runtime_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='calendar':
+        from core.application.calendar_api import handle as calendar_handle
+        return calendar_handle(db,folder,request)
     if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
         raise ValueError
     action = request.get('action')
@@ -105,12 +149,26 @@ def dispatch(db, folder, request):
 
 
 def serve(folder):
-    with profile(folder) as db:
+    os.environ['ASTRID_HOST_KIND']='desktop'
+    from threading import Event,Thread
+    from core.api.runtime_worker import iteration
+    closed=Event()
+    def background():
+        while not closed.wait(2):
+            try:iteration(folder,mode='desktop-thread')
+            except (OSError,sqlite3.Error,RuntimeError,ValueError):pass
+    worker=Thread(target=background,name='astrid-local-scheduler',daemon=True);worker.start()
+    try:
         for line in sys.stdin.buffer:
             try:
-                if len(line)>1048576:
+                if len(line)>1_100_000:
                     raise ValueError
-                result = dispatch(db, folder, json.loads(line.decode('utf8')))
+                with profile(folder) as db:
+                    result = dispatch(db, folder, json.loads(line.decode('utf8')))
+            except RuntimeProblem as exc:
+                result={'error':str(exc)}
+            except CalendarError as exc:
+                result={'error':exc.code,'detail':exc.detail}
             except Problem as exc:
                 result = {"error":str(exc)}
             except (ValueError,TypeError,OverflowError,RecursionError):
@@ -118,7 +176,20 @@ def serve(folder):
             except (OSError,sqlite3.Error):
                 result = {'error':'Ошибка хранилища. Проверьте доступ и свободное место.'}
             print(json.dumps(result),flush=True)
+    finally:
+        closed.set()
 
+
+def select_startup_profile():
+    raw=os.environ.get('ASTRID_DATA_DIR','');review=os.getenv('ASTRID_REVIEW')=='1'
+    if raw:
+        p=Path(raw).expanduser()
+        if review or not p.is_absolute():raise RuntimeProblem('profile_selection_invalid')
+        return p.resolve()
+    return ROOT / ('.demo/review' if review else '.demo')
 
 if __name__ == '__main__':
-    serve(ROOT / ('.demo/review' if os.getenv('ASTRID_REVIEW') == '1' else '.demo'))
+    try:folder=select_startup_profile()
+    except RuntimeProblem:
+        print('ASTRID: choose one explicit absolute profile or review mode',file=sys.stderr);raise SystemExit(2)
+    serve(folder)

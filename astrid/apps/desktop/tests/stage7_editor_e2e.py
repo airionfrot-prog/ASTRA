@@ -1,0 +1,124 @@
+"""Actual production Vite, SQLite JSONL, two browser tabs, real OOXML fixture bytes.
+No external provider/account, no installed real Office/Windows device."""
+import functools,hashlib,io,json,os,subprocess,sys,tempfile,threading,zipfile
+from pathlib import Path
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright
+from docx import Document
+from docx.shared import Inches,Pt,RGBColor
+from pptx import Presentation
+from pptx.util import Inches as PInches,Pt as PPt
+from pptx.dml.color import RGBColor as PRgb
+from pptx.chart.data import ChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from openpyxl import Workbook,load_workbook
+from openpyxl.styles import Font, PatternFill
+from openpyxl.chart import BarChart,Reference
+from PIL import Image,ImageDraw
+import xlsxwriter
+from reportlab.pdfgen import canvas
+here=Path(__file__).resolve().parents[1];core=Path(os.environ.get('ASTRID_QA_CORE',here.parents[1]));out=Path(os.environ.get('ASTRID_QA_OUT','/tmp/ast-stage7/editor'));out.mkdir(parents=True,exist_ok=True)
+csp=json.loads((here/'src-tauri/tauri.conf.json').read_text())['app']['security']['csp']
+class H(SimpleHTTPRequestHandler):
+ def log_message(self,*a):pass
+ def end_headers(self):self.send_header('Content-Security-Policy',csp);return super().end_headers()
+def bytes_of(obj):b=io.BytesIO();obj.save(b);return b.getvalue()
+img=Image.new('RGB',(140,85),'#273e58');draw=ImageDraw.Draw(img);draw.ellipse((35,15,105,75),fill='#e8b848');png=io.BytesIO();img.save(png,format='PNG');pic=png.getvalue()
+d=Document();d.sections[0].header.paragraphs[0].text='НЕИЗМЕННЫЙ КОЛОНТИТУЛ';d.add_heading('Учебный конспект',0);p=d.add_paragraph();r=p.add_run('Исходный абзац');r.bold=True;r.font.size=Pt(16);r.font.color.rgb=RGBColor.from_string('284E6B');table=d.add_table(rows=2,cols=2);table.style='Table Grid';table.cell(0,0).text='Термин';table.cell(0,1).text='Описание';table.cell(1,0).text='Исходная ячейка';table.cell(1,1).text='Сохранить без изменений';d.add_picture(io.BytesIO(pic),width=Inches(1.6));DOC=bytes_of(d)
+prs=Presentation();slide=prs.slides.add_slide(prs.slide_layouts[6]);shape=slide.shapes.add_textbox(PInches(0.7),PInches(.5),PInches(6),PInches(1));run=shape.text_frame.paragraphs[0].add_run();run.text='Исходный заголовок слайда';run.font.size=PPt(28);run.font.bold=True;run.font.color.rgb=PRgb(30,75,110);slide.shapes.add_picture(io.BytesIO(pic),PInches(7),PInches(1),width=PInches(2));data=ChartData();data.categories=['A','B'];data.add_series('Наблюдения',[4,7]);slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED,PInches(.8),PInches(2),PInches(5),PInches(3),data);slide2=prs.slides.add_slide(prs.slide_layouts[6]);slide2.shapes.add_textbox(PInches(1),PInches(1),PInches(5),PInches(1)).text='Неизменный второй слайд';PPT=bytes_of(prs)
+wb=Workbook();ws=wb.active;ws.title='Учебная таблица';ws['A1']='Показатель';ws['B1']='Значение';ws['A2']='Исходный термин';ws['B2']=12;ws['B2'].font=Font(bold=True,color='244D6D');ws['B2'].fill=PatternFill('solid',fgColor='DAEDF2');ws['A3']='Формула';ws['B3']='=SUM(B2,3)';ws.column_dimensions['A'].width=24;ws.column_dimensions['B'].width=16;ch=BarChart();ch.add_data(Reference(ws,min_col=2,min_row=1,max_row=2),titles_from_data=True);ws.add_chart(ch,'D1');XLS=bytes_of(wb)
+sharedBuf=io.BytesIO();sharedWb=xlsxwriter.Workbook(sharedBuf,{'in_memory':True});sharedWs=sharedWb.add_worksheet('Общие строки');sharedWs.write('A1','Общая фраза');sharedWs.write('A2','Общая фраза');bold=sharedWb.add_format({'bold':True});italic=sharedWb.add_format({'italic':True});sharedWs.write_rich_string('B1',bold,'Сложный ',italic,'текст');sharedWb.close();SHARED=sharedBuf.getvalue()
+pdfBuf=io.BytesIO();pdf=canvas.Canvas(pdfBuf,pagesize=(400,500));pdf.drawString(35,400,'Primary source PDF fixture');pdf.showPage();pdf.drawString(35,400,'Second original page');pdf.save();PDF=pdfBuf.getvalue()
+def compare(old,new,allowed):
+ with zipfile.ZipFile(io.BytesIO(old)) as a,zipfile.ZipFile(io.BytesIO(new)) as b:
+  assert set(a.namelist())==set(b.namelist())
+  changed={n for n in a.namelist() if a.read(n)!=b.read(n)};assert changed==set(allowed),(changed,allowed)
+ return changed
+with tempfile.TemporaryDirectory() as tmp:
+ proc=subprocess.Popen([os.getenv('ASTRID_QA_PYTHON',sys.executable),'-c','from pathlib import Path;import sys;from core.api.desktop import serve;serve(Path(sys.argv[1]))',tmp],cwd=core,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf8')
+ lock=threading.Lock()
+ def call(data):
+  with lock:
+   proc.stdin.write(json.dumps(data,ensure_ascii=False)+'\n');proc.stdin.flush();s=proc.stdout.readline()
+   if not s:raise RuntimeError('core died '+proc.stderr.read())
+   return json.loads(s)
+ server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory=str(here/'dist')));threading.Thread(target=server.serve_forever,daemon=True).start()
+ try:
+  with sync_playwright() as pw:
+   br=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage']);ctx=br.new_context(viewport={'width':1440,'height':1000},locale='ru-RU',accept_downloads=True);base='http://127.0.0.1:'+str(server.server_port);errors=[];external=[]
+   def page(context=ctx):
+    p=context.new_page();p.set_default_timeout(20000);p.on('pageerror',lambda e:errors.append(str(e)))
+    def route(r):
+     if r.request.url.startswith(base+'/') or r.request.url.startswith(('data:','blob:')):r.continue_()
+     else:external.append(r.request.url);r.abort()
+    p.route('**/*',route);p.expose_binding('__astridInvoke',lambda source,cmd,args:call(args['request']));p.add_init_script("window.__TAURI_INTERNALS__={invoke:(c,a)=>window.__astridInvoke(c,a)}");p.goto(base,wait_until='networkidle');p.get_by_role('button',name='Полевой журнал',exact=True).click();return p
+   def field(p):return p.locator('astrid-field')
+   def get(p,n,scope=None):return (scope if scope is not None else field(p)).get_by_role('button',name=n,exact=True)
+   def approve(p,n,scope=None):p.once('dialog',lambda a:a.accept());get(p,n,scope).click()
+   def shot(p,n):p.screenshot(path=str(out/(n+'.png')))
+   def state(p):return p.evaluate("async()=>{let f=document.querySelector('astrid-field'),A=AstridField,items=await A.all(f.db);return {items,drafts:await new Promise(r=>{let q=f.db.transaction('drafts').objectStore('drafts').getAll();q.onsuccess=()=>r(q.result)})}}")
+   def rec(p,title):return next(x for x in state(p)['items'] if x['title']==title)
+   def waitDraft(p,scope=None): (scope if scope is not None else field(p)).get_by_text('Локальный черновик сохранён ·',exact=False).wait_for()
+   p=page();f=field(p);migration=p.evaluate("""async()=>{let req=indexedDB.open('qa-stage7-existing-v1',1),old=await new Promise((ok,no)=>{req.onupgradeneeded=()=>{let d=req.result,s=d.createObjectStore('items',{keyPath:'id'});s.createIndex('byTime','created');d.createObjectStore('parts',{keyPath:['record','seq']});d.createObjectStore('assets',{keyPath:'hash'});d.createObjectStore('outbox',{keyPath:'requestId'});s.add({id:'fixture-v1',kind:'Note',title:'old journal',created:1})};req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});old.close();let upgraded=await AstridField.open('qa-stage7-existing-v1'),item=await AstridField.get(upgraded,'fixture-v1'),result={version:upgraded.version,stores:[...upgraded.objectStoreNames],title:item.title};upgraded.close();indexedDB.deleteDatabase('qa-stage7-existing-v1');return result}""");assert migration['version']==2 and 'drafts' in migration['stores'] and migration['title']=='old journal',migration;get(p,'Мастерская').click();get(p,'Код и версии').click();p.get_by_label('Открыть файл с кодом',exact=True).set_input_files({'name':'QA-source.py','mimeType':'text/x-python','buffer':b'print("base")'})
+   p.get_by_label('Редактор исходного кода',exact=True).wait_for();get(p,'Закрепить открытую вкладку').click()
+   get(p,'← К мастерской').click();get(p,'HTML').click();p.get_by_label('Имя HTML').fill('QA HTML');p.get_by_label('Исходный HTML').fill('<h2>Начальная версия HTML</h2>');get(p,'Сохранить версию HTML').click();get(p,'Закрепить открытую вкладку').click()
+   source=rec(p,'QA-source.py');html=rec(p,'QA HTML');approve(p,'Вкладка: QA-source.py');p.get_by_label('Второе окно документа').select_option(html['id']);approve(p,'Открыть второе окно')
+   left=f.locator('.workspace-editor-primary');right=f.locator('.workspace-editor-secondary');left.get_by_label('Редактор исходного кода').fill('print("первичный черновик")');waitDraft(p,left);right.get_by_label('Исходный HTML').fill('<h2>Сохранённое второе окно</h2>');waitDraft(p,right);get(p,'Сохранить версию HTML',right).click();right.get_by_text('Сохранённое второе окно',exact=True).wait_for()
+   assert left.get_by_label('Редактор исходного кода').input_value()=='print("первичный черновик")';assert rec(p,'QA HTML')['body']=='<h2>Сохранённое второе окно</h2>';assert rec(p,'QA-source.py')['body']=='print("base")';right.scroll_into_view_if_needed();shot(p,'01-editable-split')
+   # Primary repaint carries its other pane own saved draft (without committing it).
+   right.get_by_label('Исходный HTML').fill('<h2>Черновик справа</h2>');waitDraft(p,right);get(p,'Зафиксировать версию кода',left).click();assert right.get_by_label('Исходный HTML').input_value()=='<h2>Черновик справа</h2>';assert rec(p,'QA HTML')['body']=='<h2>Сохранённое второе окно</h2>'
+   # Two pages, same local document, stale writer must not overwrite current revision.
+   get(p,'Закрыть второе окно').click();p.get_by_label('Редактор исходного кода').fill('print("устаревший черновик")');waitDraft(p)
+   q=page();get(q,'Мастерская').click();get(q,'Код и версии').click();get(q,'QA-source.py').click();q.get_by_label('Редактор исходного кода').fill('print("другая сохранённая версия")');waitDraft(q);get(q,'Зафиксировать версию кода').click()
+   get(p,'Зафиксировать версию кода').click();f.get_by_text('Конфликт версий:',exact=False).wait_for();assert rec(q,'QA-source.py')['body']=='print("другая сохранённая версия")';assert any(x['data'].get('text')=='print("устаревший черновик")' for x in state(q)['drafts']);shot(p,'02-conflict-preserved');q.close()
+   # Reload, expose stale draft only as explicit recovery/download, not silently apply it.
+   p.reload(wait_until='networkidle');p.get_by_role('button',name='Полевой журнал',exact=True).click();get(p,'Мастерская').click();get(p,'Код и версии').click();get(p,'QA-source.py').click();assert p.get_by_label('Редактор исходного кода').input_value()=='print("другая сохранённая версия")';f.get_by_text('Сохранённые локальные черновики ·',exact=False).click();f.get_by_text('старая основа, автоматическое применение запрещено',exact=False).first.wait_for()
+   p.get_by_label('Редактор исходного кода').fill('print("после перезапуска")');waitDraft(p);p.reload(wait_until='networkidle');p.get_by_role('button',name='Полевой журнал',exact=True).click();get(p,'Мастерская').click();get(p,'Код и версии').click();get(p,'QA-source.py').click();f.get_by_text('Сохранённые локальные черновики ·',exact=False).click();get(p,next(x for x in f.get_by_role('button',name='Восстановить черновик',exact=False).all_text_contents() if x.startswith('Восстановить черновик'))).wait_for();p.once('dialog',lambda d:d.accept());f.get_by_role('button',name='Восстановить черновик',exact=False).first.click();assert p.get_by_label('Редактор исходного кода').input_value()=='print("после перезапуска")'
+   # Explicit fixture of storage failure: failed draft remains exportable and
+   # recoverable across navigation, never marked successful or committed.
+   p.evaluate("()=>{window.__qaOriginalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='drafts')throw new DOMException('QA quota fixture','QuotaExceededError');return window.__qaOriginalPut.apply(this,a)}}")
+   p.get_by_label('Редактор исходного кода').fill('print("пережить сбой хранилища")');f.get_by_text('Черновик не сохранён:',exact=False).wait_for();assert rec(p,'QA-source.py')['body']=='print("другая сохранённая версия")';get(p,'Скачать текущий несохранённый черновик').wait_for()
+   p.evaluate("()=>{IDBObjectStore.prototype.put=window.__qaOriginalPut;delete window.__qaOriginalPut}");get(p,'← К мастерской').click();get(p,'Код и версии').click();get(p,'QA-source.py').click();f.get_by_text('Есть несохранённый черновик только в памяти',exact=False).wait_for();approve(p,'Восстановить временный черновик');waitDraft(p);assert p.get_by_label('Редактор исходного кода').input_value()=='print("пережить сбой хранилища")'
+   # Real visual OpenXML, exact bytes outside selected XML parts.
+   def office(name,raw):
+    get(p,'Точная правка Office').click();p.get_by_label('Открыть пакет Office').set_input_files({'name':name,'mimeType':'application/octet-stream','buffer':raw});get(p,'Визуальная правка выбранного Office').wait_for();get(p,'Визуальная правка выбранного Office').click();f.locator('.office-visual-viewport').wait_for();return f.locator('.office-visual-viewport')
+   def edit(v,old,new):v.locator('[contenteditable="plaintext-only"]').filter(has_text=old).first.fill(new)
+   def save(name):
+    approve(p,'Сохранить визуальную правку Office');f.get_by_text('Сохранена новая версия Office;',exact=False).wait_for()
+    with p.expect_download() as dl:get(p,'Скачать сохранённую версию').click()
+    return Path(dl.value.path()).read_bytes()
+   v=office('QA-Word.docx',DOC);v.get_by_text('Учебный конспект').wait_for();assert v.locator('img').count()==1;edit(v,'Исходный абзац','Новая версия абзаца');edit(v,'Исходная ячейка','Новая ячейка');v.scroll_into_view_if_needed();shot(p,'03-word-visual');doc=save('QA-Word.docx');compare(DOC,doc,['word/document.xml']);opened=Document(io.BytesIO(doc));assert opened.paragraphs[1].runs[0].text=='Новая версия абзаца' and opened.paragraphs[1].runs[0].bold;assert opened.tables[0].cell(1,0).text=='Новая ячейка';assert opened.sections[0].header.paragraphs[0].text=='НЕИЗМЕННЫЙ КОЛОНТИТУЛ'
+   v=office('QA-Slides.pptx',PPT);v.get_by_text('Исходный заголовок слайда').wait_for();assert v.locator('img').count()==1;edit(v,'Исходный заголовок слайда','Новый заголовок слайда');v.scroll_into_view_if_needed();shot(p,'04-slide-visual');slides=save('QA-Slides.pptx');compare(PPT,slides,['ppt/slides/slide1.xml']);opened=Presentation(io.BytesIO(slides));assert opened.slides[0].shapes[0].text=='Новый заголовок слайда' and opened.slides[0].shapes[0].left==shape.left;assert opened.slides[1].shapes[0].text=='Неизменный второй слайд'
+   v=office('QA-Table.xlsx',XLS);v.get_by_text('=SUM(B2,3)',exact=True).wait_for();assert v.locator('[data-cell="B3"] [contenteditable]').count()==0;v.locator('[data-cell="B2"] [contenteditable]').fill('не число');approve(p,'Сохранить визуальную правку Office');f.get_by_text('Эта ячейка числовая.',exact=False).wait_for();assert len(rec(p,'QA-Table.xlsx')['versions'])==1;v.locator('[data-cell="B2"] [contenteditable]').fill('27');edit(v,'Исходный термин','Новый термин');v.scroll_into_view_if_needed();shot(p,'05-excel-visual');sheet=save('QA-Table.xlsx');compare(XLS,sheet,['xl/worksheets/sheet1.xml']);opened=load_workbook(io.BytesIO(sheet));assert opened.active['A2'].value=='Новый термин' and opened.active['B2'].value==27 and opened.active['B2'].font.bold and opened.active['B3'].value=='=SUM(B2,3)'
+   v=office('QA-Shared.xlsx',SHARED);v.locator('[data-cell="A1"] [contenteditable]').fill('Изменена только одна ссылка');assert v.locator('[data-cell="A2"] [contenteditable]').inner_text()=='Общая фраза';assert v.locator('[data-cell="B1"] [contenteditable]').count()==0;shared=save('QA-Shared.xlsx');compare(SHARED,shared,['xl/worksheets/sheet1.xml','xl/sharedStrings.xml']);opened=load_workbook(io.BytesIO(shared));assert opened.active['A1'].value=='Изменена только одна ссылка' and opened.active['A2'].value=='Общая фраза' and opened.active['B1'].value=='Сложный текст'
+   from xml.etree import ElementTree as ET
+   with zipfile.ZipFile(io.BytesIO(SHARED)) as a,zipfile.ZipFile(io.BytesIO(shared)) as b:
+    old,new=(ET.fromstring(z.read('xl/sharedStrings.xml')) for z in (a,b));assert len(new)==len(old)+1 and old.attrib.get('count')==new.attrib.get('count');assert all(ET.tostring(x)==ET.tostring(y) for x,y in zip(old,new))
+   # Real PDF and SVG annotations/editing in the locked secondary pane.
+   get(p,'К списку файлов Office').click();get(p,'← К мастерской').click();p.get_by_label('Открыть локальный PDF').set_input_files({'name':'QA-pages.pdf','mimeType':'application/pdf','buffer':PDF});p.get_by_label('Текст страницы').wait_for();pdfId=rec(p,'QA-pages.pdf')['id'];get(p,'Схемы').click();p.get_by_label('Название схемы').fill('QA Схема');board=f.locator('svg[aria-label="Поле схемы"]');board.scroll_into_view_if_needed();box=board.bounding_box();p.mouse.move(box['x']+20,box['y']+30);p.mouse.down();p.mouse.move(box['x']+100,box['y']+80);p.mouse.up();get(p,'Сохранить схему').click();diagram=rec(p,'QA Схема')
+   get(p,'Код и версии').click();get(p,'QA-source.py').click();left=f.locator('.workspace-editor-primary');left.get_by_label('Редактор исходного кода').fill('print("проверка PDF и SVG")');waitDraft(p,left);p.get_by_label('Второе окно документа').select_option(pdfId);approve(p,'Открыть второе окно');right=f.locator('.workspace-editor-secondary');right.get_by_label('Текст страницы').wait_for();right.get_by_label('Текст аннотации PDF').fill('Проверенная аннотация');waitDraft(p,right);get(p,'Добавить закладку',right).click();right.get_by_role('button',name='С. 1 · Проверенная аннотация').wait_for();record=rec(p,'QA-pages.pdf');assert record['marks'][0]['text']=='Проверенная аннотация' and record['hash']==hashlib.sha256(PDF).hexdigest();assert left.get_by_label('Редактор исходного кода').input_value()=='print("проверка PDF и SVG")'
+   p.get_by_label('Второе окно документа').select_option(diagram['id']);approve(p,'Открыть второе окно');right=f.locator('.workspace-editor-secondary');board=right.locator('svg[aria-label="Поле схемы"]');board.scroll_into_view_if_needed();box=board.bounding_box();p.mouse.move(box['x']+30,box['y']+30);p.mouse.down();p.mouse.move(box['x']+85,box['y']+90);p.mouse.up();waitDraft(p,right);get(p,'Сохранить схему',right).click();assert len(rec(p,'QA Схема')['layers'][0]['shapes'])==2 and len(rec(p,'QA Схема')['versions'])==1;assert left.get_by_label('Редактор исходного кода').input_value()=='print("проверка PDF и SVG")';get(p,'Закрыть второе окно').click()
+   # An invalid numeric draft is retained for correction, not an editor-opening blocker.
+   get(p,'Точная правка Office').click();get(p,'QA-Table.xlsx').click();sel=p.get_by_label('Точный текстовый фрагмент');sel.locator('option').filter(has_text='ячейка B2').first.wait_for(state='attached');sel.select_option(label=next(x for x in sel.locator('option').all_text_contents() if 'ячейка B2' in x));p.get_by_label('Новый текст выбранного фрагмента').fill('черновик не число');waitDraft(p);get(p,'Визуальная правка выбранного Office').click();get(p,'Точная правка Office выбранного файла').click();sel=p.get_by_label('Точный текстовый фрагмент');sel.locator('option').filter(has_text='ячейка B2').first.wait_for(state='attached');sel.select_option(label=next(x for x in sel.locator('option').all_text_contents() if 'ячейка B2' in x));assert p.get_by_label('Новый текст выбранного фрагмента').input_value()=='черновик не число';p.get_by_label('Новый текст выбранного фрагмента').fill('27');waitDraft(p)
+   # A real Office document in the independently editable second pane.
+   get(p,'Код и версии').click();get(p,'QA-source.py').click();left=f.locator('.workspace-editor-primary');left.get_by_label('Редактор исходного кода').fill('print("не терять слева")');waitDraft(p,left);p.get_by_label('Второе окно документа').select_option(rec(p,'QA-Word.docx')['id']);approve(p,'Открыть второе окно');right=f.locator('.workspace-editor-secondary');rv=right.locator('.office-visual-viewport');edit(rv,'Новая версия абзаца','Правка во втором Office');approve(p,'Сохранить визуальную правку Office',right);right.get_by_text('Правка во втором Office',exact=True).wait_for();assert left.get_by_label('Редактор исходного кода').input_value()=='print("не терять слева")';assert len(rec(p,'QA-Word.docx')['versions'])==3;rv.scroll_into_view_if_needed();shot(p,'06-office-split')
+   p.set_viewport_size({'width':390,'height':844});assert p.evaluate('document.documentElement.scrollWidth')<=393;shot(p,'07-mobile-split')
+   if os.getenv('ASTRID_REQUIRE_V2_JOURNAL')=='1':
+    p.set_viewport_size({'width':1440,'height':1000});get(p,'Система').click();f.get_by_text('Экспорт неотправленного локального журнала',exact=True).click()
+    with p.expect_download() as downloaded:approve(p,'Экспортировать локальный журнал')
+    journal=Path(downloaded.value.path()).read_bytes()
+    with zipfile.ZipFile(io.BytesIO(journal)) as z:
+     manifest=json.loads(z.read('manifest.json'));assert manifest['schema']=='astrid-field-v2',manifest['schema'];saved=next(x for x in manifest['stores']['items'] if x['title']=='QA-source.py');draft=next(x for x in manifest['stores']['drafts'] if x['docId']==saved['id'] and x['data'].get('text')=='print("не терять слева")')
+    # Fresh browser storage, restore the actual exported draft, then explicit recovery.
+    fresh=br.new_context(viewport={'width':1440,'height':900},locale='ru-RU',accept_downloads=True);r=page(fresh);rf=field(r);get(r,'Система').click();rf.get_by_text('Восстановить локальный журнал ZIP',exact=True).click();r.get_by_label('Архив локального журнала').set_input_files({'name':'QA-stage7-v2.zip','mimeType':'application/zip','buffer':journal});approve(r,'Восстановить закрытый локальный журнал');rf.get_by_text('Локальный журнал восстановлен;',exact=False).wait_for();restored=rec(r,'QA-source.py');assert restored['id']==saved['id'] and restored['private'] and any(x['key']==draft['key'] and x['baseDigest']==draft['baseDigest'] for x in state(r)['drafts'])
+    get(r,'Мастерская').click();get(r,'Код и версии').click();get(r,'QA-source.py').click();rf.get_by_text('Сохранённые локальные черновики ·',exact=False).click();approve(r,'Восстановить черновик '+draft['key'][-8:]);assert r.get_by_label('Редактор исходного кода').input_value()=='print("не терять слева")';fresh.close()
+    # Modify only local original then choose conflict copy from the exact ZIP.
+    get(p,'Мастерская').click();get(p,'Закрыть второе окно').click();get(p,'Код и версии').click();get(p,'QA-source.py').click();p.get_by_label('Редактор исходного кода').fill('print("текущая версия перед объединением")');waitDraft(p);get(p,'Зафиксировать версию кода').click();get(p,'Система').click();f.get_by_text('Объединить два локальных журнала ZIP',exact=True).click();p.get_by_label('ZIP второго журнала').set_input_files({'name':'QA-stage7-v2.zip','mimeType':'application/zip','buffer':journal});f.get_by_role('button',name='Применить только проверенный план объединения',exact=True).wait_for();choices=f.locator('select[aria-label^="Решение конфликта "]');assert choices.count()>=1
+    for i in range(choices.count()):
+     c=choices.nth(i);c.select_option('copy' if c.get_attribute('aria-label')=='Решение конфликта '+saved['id'][:8] else 'keep')
+    approve(p,'Применить только проверенный план объединения');f.get_by_text('Объединение подтверждено.',exact=False).wait_for();merged=state(p);copy=next(x for x in merged['items'] if x.get('mergeOrigin',{}).get('sourceId')==saved['id']);assert copy['private'] and copy['id']!=saved['id'];assert any(x['docId']==copy['id'] and x['baseDigest']==draft['baseDigest'] and x['data']==draft['data'] for x in merged['drafts']);assert next(x for x in merged['items'] if x['id']==saved['id'])['body']=='print("текущая версия перед объединением")'
+    get(p,'Мастерская').click();get(p,'Код и версии').click();get(p,'QA-source.py · копия '+copy['id'][:8]).click();f.get_by_text('Сохранённые локальные черновики ·',exact=False).click();f.get_by_text('старая основа, автоматическое применение запрещено',exact=False).first.wait_for();assert not f.get_by_role('button',name='Восстановить черновик',exact=False).count();shot(p,'08-v2-journal-copy');print('PASS: actual editor draft v2 export → fresh profile restore → private conflict copy with stale draft; no automatic replay')
+   assert not errors and not external,(errors,external);br.close()
+   print('PASS: IDB v1→v2 migration, independent split editors, draft carry+reload+quota failure recovery, concurrent optimistic conflict and stale draft, DOCX/PPTX/XLSX exact OpenXML multi-edit incl shared-string copy-on-write, PDF/SVG secondary, original image/chart/header/formula preserved, invalid numeric denied, Office in second pane; zero page errors/network requests.')
+ finally:
+  proc.stdin.close();proc.wait(timeout=10);server.shutdown()

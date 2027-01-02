@@ -7,6 +7,8 @@ import sqlite3
 
 PART=768*1024
 MAX=128*1024*1024
+IMAGE_MAX=16*1024*1024
+IMAGE_FORMATS={"image/png":"PNG","image/jpeg":"JPEG","image/webp":"WEBP"}
 
 def passages(text):
     pos=0
@@ -25,6 +27,9 @@ def index_record(db,oid,revision,payload,status):
     db.execute('DELETE FROM astrid_passages WHERE origin=?',(key,))
     if status in ('active','done'):
         r=json.loads(payload)
+        from core.application.runtime_exclusion import excluded
+        if r.get('private') or r.get('excluded') or excluded(db,r):
+            db.execute('INSERT OR REPLACE INTO astrid_index_state VALUES(?,?)',(oid,revision));return
         title=r.get('name') or r.get('collection') or r.get('type') or ''
         text=r.get('text','')
         course=db.execute('SELECT title FROM astrid_courses WHERE id=?',(r.get('course'),)).fetchone()
@@ -49,12 +54,14 @@ def index_record(db,oid,revision,payload,status):
                 db.execute('INSERT INTO astrid_passages VALUES(?,?,?,?)',(key,loc,str(title)+' '+meta,s))
     db.execute('INSERT OR REPLACE INTO astrid_index_state VALUES(?,?)',(oid,revision))
 
-def catch_up(db):
+def catch_up(db,transaction=True):
     rows=db.execute("""SELECT o.oid,o.revision,o.payload,o.status FROM astrid_objects o
         LEFT JOIN astrid_index_state i ON i.oid=o.oid
         WHERE o.stream NOT IN ('widgets','navigation') AND (i.revision IS NULL OR i.revision!=o.revision)""").fetchall()
     if rows:
-        with db:
+        from contextlib import nullcontext
+        with (db if transaction else nullcontext()):
+            if not transaction and not db.in_transaction:raise RuntimeError('transaction_required')
             for row in rows:index_record(db,*row)
 
 def folder_paths(db):
@@ -105,6 +112,8 @@ def folders(db,req):
                 row=dict(id=str(uuid4()),name=name,parent=parent)
                 rows.append(row)
                 created.append(row['id'])
+            from core.application.runtime_exclusion import excluded
+            if excluded(db,{'folderId':row['id']}) or excluded(db,{'folderId':parent}):raise ValueError('not_found')
             parent=row['id']
         if created:
             sync(db,{'library':dict(rev=snap['rev'],data=rows)})
@@ -113,9 +122,10 @@ def folders(db,req):
     if type(offset)!=int or offset<0:
         raise ValueError('invalid')
     paths=folder_paths(db)
-    ordered=sorted(paths,key=paths.get)
+    from core.application.runtime_exclusion import excluded,criteria
+    ordered=sorted((i for i in paths if not excluded(db,{'folderId':i})),key=paths.get)
     projects=[row[0] for row in db.execute("""SELECT DISTINCT json_extract(payload,'$.project') AS p
-        FROM astrid_objects WHERE status IN ('active','done') AND p IS NOT NULL AND p!='' ORDER BY p""")]
+        FROM astrid_objects WHERE status IN ('active','done') AND p IS NOT NULL AND p!='' AND coalesce(json_extract(payload,'$.private'),0)=0 AND coalesce(json_extract(payload,'$.excluded'),0)=0 AND """+criteria(db,'payload')+' ORDER BY p')]
     return dict(folders=[dict(folderId=k,path=paths[k]) for k in ordered[offset:offset+60]],
                 projects=projects[offset:offset+60],nextOffset=offset+60 if max(len(paths),len(projects))>offset+60 else None)
 
@@ -131,13 +141,14 @@ def retrieve(db,req):
     paths=folder_paths(db)
     hits=[]
     seen=set()
+    from core.application.runtime_exclusion import criteria
     for join in (' AND ',' OR '):
-        rows=db.execute("""SELECT a.space,a.object_id,a.title,a.revision,a.subject,p.location,p.content,p.origin,
+        rows=db.execute(f"""SELECT a.space,a.object_id,a.title,a.revision,a.subject,p.location,p.content,p.origin,
             a.stream,a.status,a.collection,coalesce(json_extract(o.payload,'$.folderId'),''),json_extract(o.payload,'$.project')
             FROM astrid_passages p JOIN astrid_library_all a
             ON p.origin='obj:'||a.oid OR p.origin='media:'||a.media_key
             JOIN astrid_objects o ON o.oid=a.oid
-            WHERE astrid_passages MATCH ? AND (?='all' OR a.space=? OR (?='memory' AND a.stream='memory') OR (?='study' AND a.stream='workspace' AND a.subject IS NOT NULL))
+            WHERE coalesce(json_extract(o.payload,'$.private'),0)=0 AND coalesce(json_extract(o.payload,'$.excluded'),0)=0 AND {criteria(db,'o.payload')} AND astrid_passages MATCH ? AND (?='all' OR a.space=? OR (?='memory' AND a.stream='memory') OR (?='study' AND a.stream='workspace' AND a.subject IS NOT NULL))
             AND (? IS NULL OR a.subject=?) AND (?='all' OR a.status=?)
             AND (? IS NULL OR coalesce(json_extract(o.payload,'$.folderId'),'') IN (SELECT value FROM json_each(?)))
             AND (? IS NULL OR json_extract(o.payload,'$.project')=?)
@@ -172,7 +183,7 @@ def pdf_index(db,ref):
             db.execute('INSERT INTO astrid_passages VALUES(?,?,?,?)',(ref,'Страница '+str(i+1),'PDF',s))
     return count
 
-def asset(db,r):
+def asset(db,r,private=False):
     ref=r.get('ref','')
     if not isinstance(ref,str) or not re.fullmatch(r'(?:media|doc|cache|ppt):[a-zA-Z0-9._:-]{1,180}',ref):
         raise ValueError('ref')
@@ -190,7 +201,9 @@ def asset(db,r):
     if op=='put':
         size=r.get('size')
         mime=r.get('mime','')
-        if type(size)!=int or not 0<size<=MAX or not re.fullmatch(r'application/(pdf|octet-stream)|audio/[a-zA-Z0-9.+-]{1,42}',mime):raise ValueError('limit')
+        if type(size)!=int or not 0<size<=MAX or not isinstance(mime,str):raise ValueError('limit')
+        if mime not in IMAGE_FORMATS and not re.fullmatch(r'application/(pdf|octet-stream)|audio/[a-zA-Z0-9.+-]{1,42}',mime):raise ValueError('mime')
+        if mime in IMAGE_FORMATS and size>IMAGE_MAX:raise ValueError('image_limit')
         parts=(size+PART-1)//PART
         if type(part)!=int or not 0<=part<parts:raise ValueError('part')
         b=base64.b64decode(r['data'],validate=True)
@@ -204,11 +217,25 @@ def asset(db,r):
     if op!='finish' or not prior or prior[0]!=digest:raise ValueError('state')
     if prior[4]:return True
     h=hashlib.sha256()
-    for row in db.execute('SELECT bytes FROM astrid_asset_parts WHERE ref=? ORDER BY part',(ref,)):h.update(row[0])
+    image=bytearray() if prior[2] in IMAGE_FORMATS else None
+    for row in db.execute('SELECT bytes FROM astrid_asset_parts WHERE ref=? ORDER BY part',(ref,)):
+        h.update(row[0])
+        if image is not None:image.extend(row[0])
     if h.hexdigest()!=digest:raise ValueError('incomplete')
+    if image is not None:
+        from io import BytesIO
+        try:
+            from PIL import Image
+        except ImportError as exc:
+            raise ValueError('image_decoder_unavailable') from exc
+        try:
+            with Image.open(BytesIO(image)) as im:
+                if im.format!=IMAGE_FORMATS[prior[2]] or im.width*im.height>24_000_000:raise ValueError('image_format_or_size')
+                im.verify()
+        except (OSError,ValueError,SyntaxError,EOFError,Image.DecompressionBombError) as exc:raise ValueError('invalid_image') from exc
     with db:
         indexed=None
-        if prior[2]=='application/pdf':
+        if prior[2]=='application/pdf' and not private:
             try:indexed=pdf_index(db,ref)
             except Exception:
                 db.execute('DELETE FROM astrid_passages WHERE origin=?',(ref,))

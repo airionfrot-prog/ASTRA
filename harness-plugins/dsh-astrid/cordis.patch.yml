@@ -1,3 +1,6 @@
+# ASTRID uses its own brand and FRID; the upstream module contains only decorative branding/whale.
+- id: ui-brand-official
+  disabled: true
 - insert:
     - id: ui-astrid
       name: dsh-astrid

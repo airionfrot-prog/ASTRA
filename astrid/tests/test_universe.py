@@ -21,7 +21,7 @@ class Database(unittest.TestCase):
         db.close()
         with profile(self.path) as db:
             self.assertEqual(db.execute('SELECT content FROM text_blobs').fetchone()[0],b'AB')
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],10)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],12)
             self.assertEqual(db.execute('SELECT count(*) FROM astrid_course_summary').fetchone()[0],16)
         f,=self.path.glob('backup-*.sqlite')
         db=sqlite3.connect(f)

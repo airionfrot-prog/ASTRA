@@ -1,0 +1,9 @@
+{
+  "productName": "ASTRID",
+  "shortName": "ASTRID",
+  "accent": "#ed5e52",
+  "markLight": "brand-mark.svg",
+  "markDark": "brand-mark-dark.svg",
+  "wordmark": "wordmark.svg",
+  "semanticColors": "Preserve existing error/success/warning tokens; red accent is not used as a new error token."
+}

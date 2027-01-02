@@ -6,6 +6,7 @@ function createSlidesService(directory) {
  let child, connection, starting, sequence = 0
  const waiting = new Map()
  async function start() {
+  if (globalThis.process.platform!=='win32') throw Error('GenOffice Slides: нативный редактор в этой сборке доступен только на Windows')
   const executable = join(directory, 'node_modules', 'electron', 'dist', 'electron.exe')
   const entry = join(directory, 'apps', 'slides', 'astrid-host')
   if (!slidesExists(executable) || !slidesExists(entry)) throw Error('Сборка GenOffice Slides не установлена')
@@ -14,14 +15,16 @@ function createSlidesService(directory) {
   await new Promise((ready,fail)=>pipe.once('error',fail).listen(path,ready))
   const environment={...globalThis.process.env}
   delete environment.ELECTRON_RUN_AS_NODE
-  const log=slidesOpenLog(join(directory,'..','slides-service.log'),'a')
-  let process
+  let log, process
   try{
+   log=slidesOpenLog(join(directory,'..','slides-service.log'),'a')
    process=child=spawn(executable,[entry,'--astrid-pipe='+path],{windowsHide:true,env:environment,stdio:['ignore',log,log]})
-  }finally{slidesCloseLog(log)}
+  }catch(error){pipe.close();throw error}
+  finally{if(log!==undefined)slidesCloseLog(log)}
   return new Promise((ready,fail)=>{
   const timeout=setTimeout(()=>{disconnected();fail(Error('Сервис GenOffice не запустился'))},18000)
   pipe.once('connection', socket=>{
+   if(child!==process){socket.destroy();return}
    clearTimeout(timeout)
    pipe.close()
    connection=socket
@@ -37,7 +40,7 @@ function createSlidesService(directory) {
   function disconnected() {
    if (child !== process) return
    clearTimeout(timeout)
-   pipe.close()
+   if(pipe.listening)pipe.close()
    connection?.destroy()
    connection=undefined
    child = undefined

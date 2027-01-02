@@ -79,11 +79,13 @@ def snapshot(db, name):
     return {'rev':rev[0], 'data':data[0] if name in SETTINGS else data}
 
 
-def sync(db, changes):
+def sync(db, changes, transaction=True):
     if not isinstance(changes,dict) or not changes.keys()<=STREAMS:
         raise ValueError('stream')
-    with db:
-        db.execute('BEGIN IMMEDIATE')
+    from contextlib import nullcontext
+    with (db if transaction else nullcontext()):
+        if transaction:db.execute('BEGIN IMMEDIATE')
+        elif not db.in_transaction:raise RuntimeError('transaction_required')
         result={}
         for name,change in changes.items():
             current=snapshot(db,name)
@@ -125,6 +127,11 @@ def sync(db, changes):
                     if position!=old[4]:
                         db.execute('UPDATE astrid_objects SET position=? WHERE oid=?',(position,old[0]))
                     continue
+                if name=='organizer':
+                    from core.application.runtime_exclusion import excluded
+                    if r.get('private') or r.get('excluded') or excluded(db,r):
+                        from core.application.runtime_record_sync import forget as revoke_record_sync
+                        revoke_record_sync(db,rid)
                 *columns,edges=extract(name,r)
                 oid,rev=db.execute('''INSERT INTO astrid_objects
                     (stream,object_id,position,kind,status,subject,event_day,collection,title,body,payload,revision)
@@ -138,10 +145,13 @@ def sync(db, changes):
                 db.executemany('INSERT INTO astrid_edges VALUES(?,?,?,?,?)',[(oid,rev,*e) for e in edges])
             for rid,(oid,_,status,_,_) in previous.items():
                 if rid not in seen and status!='deleted':
+                    if name=='organizer':
+                        from core.application.runtime_record_sync import forget as revoke_record_sync
+                        revoke_record_sync(db,rid)
                     db.execute('DELETE FROM astrid_edges WHERE origin=?',(oid,))
                     db.execute("UPDATE astrid_objects SET status='deleted',revision=revision+1,modified=CURRENT_TIMESTAMP WHERE oid=?",(oid,))
         from core.application.library import catch_up
-        catch_up(db)
+        catch_up(db,transaction=transaction)
     return result
 
 

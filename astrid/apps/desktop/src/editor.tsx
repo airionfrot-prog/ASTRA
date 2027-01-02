@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react'
+import React, {useEffect, useRef, useState} from 'react'
 import {EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState} from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
@@ -7,6 +7,7 @@ import TextAlign from '@tiptap/extension-text-align'
 import {Extension, Node, mergeAttributes} from '@tiptap/core'
 import type {JSONContent, NodeViewProps} from '@tiptap/core'
 import type {NoteWrapper, SourceOption} from './notes'
+import {readNoteDraft,writeNoteDraft,removeNoteDraft,exportNoteDraft,type Draft} from './note-draft'
 
 const TONES = [['source', 'Текст источника'], ['inference', 'Вывод'], ['review', 'Требует проверки'], ['note', 'Заметка']]
 const BLOCK_NAMES: Record<string, string> = {
@@ -202,20 +203,29 @@ function normalizeDocument(doc: JSONContent, initial: NoteWrapper) {
 type Props = {
   initial: NoteWrapper
   base: string
+  draftKey: string
+  draftOrigin: string
   sources: SourceOption[]
   initialSource: string
   busy: boolean
-  onSave: (wrapper: NoteWrapper, source: string) => void
+  onSave: (wrapper: NoteWrapper, source: string) => Promise<boolean>
   onCancel: () => void
 }
 
-export function NoteEditor({initial, sources, initialSource, busy, onSave, onCancel}: Props) {
+export function NoteEditor({initial, base, draftKey, draftOrigin, sources, initialSource, busy, onSave, onCancel}: Props) {
   const [title, setTitle] = useState(initial.title || 'Конспект')
   const [source, setSource] = useState(initialSource)
   const [editorError, setEditorError] = useState('')
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
   const imageInput = useRef<HTMLInputElement>(null)
+  const [recovery,setRecovery]=useState<{draft:Draft|null,error:string}>(()=>{try{return {draft:readNoteDraft(draftKey),error:''}}catch(e){return {draft:null,error:String(e)}}})
+  const [draftStatus,setDraftStatus]=useState('Черновик хранится локально и не публикуется до сохранения редакции.')
+  const [writer]=useState(()=>crypto.randomUUID())
+  const stateRef=useRef({title,source,recovery});stateRef.current={title,source,recovery}
+  const pending=!!recovery.draft
+  const blocked=busy||pending
+
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -236,6 +246,23 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
     },
   })
 
+  function snapshot(t:string,src:string):Draft|null{
+    if(!editor)return null
+    return {version:1,writer,base,origin:draftOrigin,initialSource,source:src,updated:Date.now(),wrapper:{...initial,title:t,doc:editor.getJSON() as NoteWrapper['doc']}}
+  }
+  function remember(t:string,src:string,prior?:string){
+    const d=snapshot(t,src);if(!d||(!prior&&stateRef.current.recovery.draft))return
+    try{writeNoteDraft(draftKey,d,prior);setDraftStatus('Локальный черновик сохранён · '+new Date(d.updated).toLocaleTimeString('ru-RU'))}catch(e){setDraftStatus(String(e))}
+  }
+  useEffect(()=>{if(!editor)return;const changed=()=>remember(stateRef.current.title,stateRef.current.source);editor.on('update',changed);return()=>{editor.off('update',changed)}},[editor,draftKey,base,draftOrigin,writer])
+  useEffect(()=>{editor?.setEditable(!blocked)},[editor,blocked])
+  const compatible=!!recovery.draft&&recovery.draft.base===base&&recovery.draft.origin===draftOrigin&&recovery.draft.initialSource===initialSource&&(!recovery.draft.source||sources.some(s=>s.id===recovery.draft?.source))
+  function restore(){const d=recovery.draft;if(!editor||!d||!compatible)return
+    editor.commands.setContent(d.wrapper.doc,{emitUpdate:false});setTitle(d.wrapper.title);setSource(d.source);stateRef.current={title:d.wrapper.title,source:d.source,recovery:{draft:null,error:''}};setRecovery({draft:null,error:''});remember(d.wrapper.title,d.source,d.writer)
+  }
+  function discard(){const d=recovery.draft;if(!d||!confirm('Удалить сохранённый локальный черновик? Другие редакции не затрагиваются.'))return
+    try{removeNoteDraft(draftKey,d.writer);setRecovery({draft:readNoteDraft(draftKey),error:''});setDraftStatus('Локальный черновик удалён.')}catch(e){setDraftStatus(String(e))}
+  }
   const fallback = {
     bold: false, italic: false, underline: false, strike: false, code: false,
     blockstyle: 'paragraph', bulletList: false, orderedList: false, blockquote: false, codeBlock: false,
@@ -318,33 +345,37 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
     if (data) editor.chain().focus().setImage({src: data, alt: file.name, title: ''}).run()
   }
 
-  function save() {
-    if (!editor || busy) return
+  async function save() {
+    if (!editor || blocked) return
     setEditorError('')
     if (!title.trim()) { setEditorError('Укажите название конспекта.'); return }
     const normalized = normalizeDocument(editor.getJSON(), initial)
-    onSave({...initial, title: title.trim(), doc: normalized.doc, evidence: normalized.evidence,
+    remember(title,source)
+    const ok=await onSave({...initial, title: title.trim(), doc: normalized.doc, evidence: normalized.evidence,
       locked_blocks: normalized.locked_blocks}, source)
+    if(ok)try{removeNoteDraft(draftKey,writer)}catch{/* a concurrent/newer draft remains */}
   }
 
   return <div className="rt-shell">
+    {recovery.draft&&<section className="wsNotice" role="status"><strong>Незавершённый локальный черновик</strong><p>{recovery.draft.wrapper.title||'Без названия'} · {new Date(recovery.draft.updated).toLocaleString('ru-RU')}</p><p>{compatible?'Основание и редакция совпадают. Восстановление не публикует текст.':'Основание, источник или редакция изменились. Автоматически заменять актуальную версию нельзя.'}</p><div className="tools"><button type="button" disabled={!compatible||!editor} onClick={restore}>Восстановить черновик</button><button type="button" onClick={()=>exportNoteDraft(recovery.draft!)}>Скачать сохранённый черновик</button><button type="button" onClick={discard}>Удалить локальный черновик</button></div></section>}
+    {recovery.error&&<p role="alert">{recovery.error}</p>}
     <div className="rt-meta">
       <label htmlFor="note-title">Название<input id="note-title" type="text" maxLength={200} value={title}
-        disabled={busy} onChange={e => setTitle(e.target.value)}/></label>
+        disabled={blocked} onChange={e => {setTitle(e.target.value);remember(e.target.value,source)}}/></label>
       <label htmlFor="note-source">Основание
-        <select id="note-source" value={source} disabled={busy} onChange={e => setSource(e.target.value)}>
+        <select id="note-source" value={source} disabled={blocked} onChange={e => {setSource(e.target.value);remember(title,e.target.value)}}>
           <option value="">Без источника</option>
           {sources.map(item => <option key={item.id} value={item.id}>{item.name} · ред. {item.revision}</option>)}
         </select>
       </label>
     </div>
     {editor && <div className="rt-toolbar" role="toolbar" aria-label="Форматирование конспекта">
-      <button type="button" className="rt-tool" aria-label="Отменить" title="Отменить (Ctrl+Z)" disabled={busy || !state.canUndo}
+      <button type="button" className="rt-tool" aria-label="Отменить" title="Отменить (Ctrl+Z)" disabled={blocked || !state.canUndo}
         onClick={() => editor.chain().focus().undo().run()}>↶</button>
-      <button type="button" className="rt-tool" aria-label="Повторить" title="Повторить (Ctrl+Y)" disabled={busy || !state.canRedo}
+      <button type="button" className="rt-tool" aria-label="Повторить" title="Повторить (Ctrl+Y)" disabled={blocked || !state.canRedo}
         onClick={() => editor.chain().focus().redo().run()}>↷</button>
       <span className="rt-divider"/>
-      <select className="rt-select" aria-label="Стиль абзаца" value={state.blockstyle} disabled={busy}
+      <select className="rt-select" aria-label="Стиль абзаца" value={state.blockstyle} disabled={blocked}
         onChange={e => {
           const value = e.target.value
           if (value === 'paragraph') editor.chain().focus().setParagraph().run()
@@ -365,7 +396,7 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
         ['bold', 'B', 'Полужирный (Ctrl+B)'], ['italic', 'I', 'Курсив (Ctrl+I)'], ['underline', 'U', 'Подчёркнутый (Ctrl+U)'],
         ['strike', 'S', 'Зачёркнутый'], ['code', '<>', 'Моноширинный'],
       ] as const).map(([name, glyph, label]) => <button key={name} type="button" className="rt-tool rt-glyph"
-        aria-label={label} title={label} aria-pressed={state[name]} disabled={busy}
+        aria-label={label} title={label} aria-pressed={state[name]} disabled={blocked}
         onClick={() => {
           const chain = editor.chain().focus()
           if (name === 'bold') chain.toggleBold().run()
@@ -379,37 +410,37 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
         ['left', 'Слева', 'Выровнять по левому краю'], ['center', 'Центр', 'Выровнять по центру'],
         ['right', 'Справа', 'Выровнять по правому краю'], ['justify', 'Ширина', 'Выровнять по ширине'],
       ] as const).map(([value, glyph, label]) => <button key={value} type="button" className="rt-tool"
-        aria-label={label} title={label} aria-pressed={state.align === value} disabled={busy}
+        aria-label={label} title={label} aria-pressed={state.align === value} disabled={blocked}
         onClick={() => editor.chain().focus().setTextAlign(value).run()}>{glyph}</button>)}
       <span className="rt-divider"/>
       <button type="button" className="rt-tool" aria-label="Маркированный список" title="Маркированный список"
-        aria-pressed={state.bulletList} disabled={busy} onClick={() => editor.chain().focus().toggleBulletList().run()}>• Список</button>
+        aria-pressed={state.bulletList} disabled={blocked} onClick={() => editor.chain().focus().toggleBulletList().run()}>• Список</button>
       <button type="button" className="rt-tool" aria-label="Нумерованный список" title="Нумерованный список"
-        aria-pressed={state.orderedList} disabled={busy} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1. Список</button>
+        aria-pressed={state.orderedList} disabled={blocked} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1. Список</button>
       <button type="button" className="rt-tool" aria-label="Блок ссылок" title="Блок ссылок"
-        aria-pressed={state.blockquote} disabled={busy} onClick={() => editor.chain().focus().toggleBlockquote().run()}>Цитата</button>
+        aria-pressed={state.blockquote} disabled={blocked} onClick={() => editor.chain().focus().toggleBlockquote().run()}>Цитата</button>
       <button type="button" className="rt-tool" aria-label="Блок кода" title="Блок кода"
-        aria-pressed={state.codeBlock} disabled={busy} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>Код</button>
+        aria-pressed={state.codeBlock} disabled={blocked} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>Код</button>
       <span className="rt-divider"/>
       <button type="button" className="rt-tool" aria-label="Вставить ссылку" title="Вставить или изменить ссылку"
-        aria-pressed={linkOpen || state.link} disabled={busy} onClick={openLink}>Ссылка</button>
+        aria-pressed={linkOpen || state.link} disabled={blocked} onClick={openLink}>Ссылка</button>
       <button type="button" className="rt-tool" aria-label="Вставить изображение" title="Вставить изображение до 150 КиБ"
-        disabled={busy} onClick={() => imageInput.current?.click()}>Изображение</button>
+        disabled={blocked} onClick={() => imageInput.current?.click()}>Изображение</button>
       <input ref={imageInput} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void insertImage(file) }}/>
       <button type="button" className="rt-tool" aria-label="Вставить таблицу" title="Вставить таблицу 3×3"
-        disabled={busy} onClick={() => editor.chain().focus().insertTable({rows: 3, cols: 3, withHeaderRow: true}).run()}>Таблица</button>
+        disabled={blocked} onClick={() => editor.chain().focus().insertTable({rows: 3, cols: 3, withHeaderRow: true}).run()}>Таблица</button>
       {state.table && <>
         <button type="button" className="rt-tool" aria-label="Добавить строку" title="Добавить строку ниже"
-          disabled={busy} onClick={() => editor.chain().focus().addRowAfter().run()}>+ строка</button>
+          disabled={blocked} onClick={() => editor.chain().focus().addRowAfter().run()}>+ строка</button>
         <button type="button" className="rt-tool" aria-label="Добавить столбец" title="Добавить столбец справа"
-          disabled={busy} onClick={() => editor.chain().focus().addColumnAfter().run()}>+ столбец</button>
+          disabled={blocked} onClick={() => editor.chain().focus().addColumnAfter().run()}>+ столбец</button>
         <button type="button" className="rt-tool" aria-label="Удалить таблицу" title="Удалить таблицу"
-          disabled={busy} onClick={() => editor.chain().focus().deleteTable().run()}>Удалить таблицу</button>
+          disabled={blocked} onClick={() => editor.chain().focus().deleteTable().run()}>Удалить таблицу</button>
       </>}
       <button type="button" className="rt-tool" aria-label="Горизонтальный разделитель" title="Горизонтальный разделитель"
-        disabled={busy} onClick={() => editor.chain().focus().setHorizontalRule().run()}>—</button>
-      <select className="rt-select rt-special" aria-label="Вставить блок" disabled={busy} defaultValue=""
+        disabled={blocked} onClick={() => editor.chain().focus().setHorizontalRule().run()}>—</button>
+      <select className="rt-select rt-special" aria-label="Вставить блок" disabled={blocked} defaultValue=""
         onChange={e => { const value = e.target.value; e.target.value = ''; insertSpecial(value) }}>
         <option value="" disabled>Вставить блок…</option>
         <option value="definition">Определение</option>
@@ -419,12 +450,12 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
         <option value="reference">Переход к блоку</option>
       </select>
       <button type="button" className="rt-tool" aria-label="Сбросить форматирование" title="Сбросить форматирование"
-        disabled={busy} onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>Сбросить</button>
+        disabled={blocked} onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>Сбросить</button>
       {linkOpen && <div className="rt-link-panel">
-        <input type="url" aria-label="Адрес ссылки" placeholder="https://… или #якорь" value={linkUrl} disabled={busy}
+        <input type="url" aria-label="Адрес ссылки" placeholder="https://… или #якорь" value={linkUrl} disabled={blocked}
           onChange={e => setLinkUrl(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setLink() } }}/>
-        <button type="button" className="primary" disabled={busy} onClick={setLink}>Применить</button>
-        <button type="button" disabled={busy} onClick={() => { setLinkOpen(false); setLinkUrl('') }}>Отмена</button>
+        <button type="button" className="primary" disabled={blocked} onClick={setLink}>Применить</button>
+        <button type="button" disabled={blocked} onClick={() => { setLinkOpen(false); setLinkUrl('') }}>Отмена</button>
       </div>}
     </div>}
     {editorError && <div role="alert" className="note-error">{editorError}</div>}
@@ -432,9 +463,11 @@ export function NoteEditor({initial, sources, initialSource, busy, onSave, onCan
       <EditorContent editor={editor}/>
     </div> : <div className="rt-paper"><p className="study-hint">Загрузка редактора…</p></div>}
     <small className="study-hint">Выделите текст для форматирования. Tab внутри таблицы переходит между ячейками; ссылки и изображения сохраняются в конспекте и автономном HTML.</small>
+    <p role="status" className="study-hint">{draftStatus}</p>
     <div className="tools note-savebar">
-      <button type="button" className="primary" disabled={busy || !editor} onClick={save}>Сохранить новую редакцию</button>
-      <button type="button" disabled={busy} onClick={onCancel}>Отмена</button>
+      <button type="button" className="primary" disabled={blocked || !editor} onClick={save}>Сохранить новую редакцию</button>
+      <button type="button" disabled={busy} onClick={onCancel}>Закрыть редактор</button>
+      <button type="button" disabled={!editor||pending} onClick={()=>{const d=snapshot(title,source);if(d)exportNoteDraft(d)}}>Скачать текущий черновик</button>
     </div>
   </div>
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-astrid",
-  "version": "0.3.0",
+  "version": "0.3.3",
   "type": "module",
   "description": "ASTRID Desktop",
   "main": "lib/index.js",
@@ -16,7 +16,10 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-theme"
       ]
     }
   }
