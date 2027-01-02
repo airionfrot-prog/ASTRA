@@ -183,8 +183,9 @@ def zip_payload(root,out):
 def installer_script(root,version,output,manifest_sha):
  if not VERSION.fullmatch(version) or not HEX.fullmatch(manifest_sha):fail('invalid_version_or_manifest')
  release_id=version+'-'+manifest_sha[:12]
- # Inno Setup's braces are constants. Fixed versioned destination and icon;
- # no Run/registry/autostart/license, no profile paths, no delete-other-version.
+ # Separate AppIds and default versioned destinations protect old releases.
+ # A user may select a different dedicated folder; never merge two releases or
+ # silently clean an unrelated directory. Inno manages its own shortcut records.
  directory=str(root.resolve());output=str(output.resolve());
  if any(c in directory+output for c in ('"','\n','\r','{','}')):fail('invalid_installer_path')
  return f'''[Setup]
@@ -194,9 +195,13 @@ AppVersion={version}
 AppPublisher=ASTRID
 DefaultDirName={{localappdata}}\\Programs\\ASTRID\\releases\\{release_id}
 DefaultGroupName=ASTRID {release_id}
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
 UsePreviousGroup=no
-DisableDirPage=yes
+DisableDirPage=no
+AppendDefaultDirName=no
+AllowRootDirectory=no
+AlwaysShowDirOnReadyPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -204,14 +209,101 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=no
 RestartApplications=no
 Uninstallable=yes
+UninstallDisplayIcon={{app}}\\ASTRID.exe
 OutputDir={output}
 OutputBaseFilename=ASTRID-{version}-unsigned-setup
 Compression=lzma2
 SolidCompression=yes
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"
+[CustomMessages]
+english.DirNotEmpty=Choose a new or empty folder for this ASTRID release. Another installation or other files are already there.
+russian.DirNotEmpty=Выберите новую или пустую папку для этой версии ASTRID. Здесь уже есть другая установка или другие файлы.
+english.ReleaseAlreadyInstalled=This exact release is already installed in another folder. Uninstall that copy before moving it.
+russian.ReleaseAlreadyInstalled=Эта версия уже установлена в другой папке. Перед переносом удалите ту установку.
+[Tasks]
+Name: "desktopicon"; Description: "{{cm:CreateDesktopIcon}}"; GroupDescription: "{{cm:AdditionalIcons}}"
+[InstallDelete]
+Type: files; Name: "{{userdesktop}}\\ASTRID {release_id}.lnk"; Tasks: not desktopicon; Check: SameReleaseAtDestination
 [Files]
 Source: "{directory}\\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{{userprograms}}\\ASTRID {release_id}"; Filename: "{{app}}\\ASTRID.exe"; WorkingDir: "{{app}}"
+Name: "{{userprograms}}\\ASTRID {release_id}"; Filename: "{{app}}\\ASTRID.exe"; WorkingDir: "{{app}}"; IconFilename: "{{app}}\\ASTRID.exe"; IconIndex: 0
+Name: "{{userdesktop}}\\ASTRID {release_id}"; Filename: "{{app}}\\ASTRID.exe"; WorkingDir: "{{app}}"; IconFilename: "{{app}}\\ASTRID.exe"; IconIndex: 0; Tasks: desktopicon
+[Code]
+function IsSameReleaseDir(const Dir: String): Boolean;
+var Marker: String;
+begin
+  Result := False;
+  Marker := AddBackslash(Dir) + 'ASTRID_RELEASE.json';
+  if FileExists(Marker) then
+    try
+      Result := CompareText(GetSHA256OfFile(Marker), '{manifest_sha}') = 0;
+    except
+      Result := False;
+    end;
+end;
+
+function SameReleaseAtDestination: Boolean;
+begin
+  Result := IsSameReleaseDir(WizardDirValue());
+end;
+
+function DirectoryHasEntries(const Dir: String): Boolean;
+var FindRec: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(Dir) + '*', FindRec) then
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then begin
+          Result := True;
+          Break;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+end;
+
+function DestinationError: String;
+var Dir, Previous: String;
+begin
+  Result := '';
+  Dir := WizardDirValue();
+  Previous := GetPreviousData('InstalledReleaseDirectory', '');
+  if (Previous <> '') and DirExists(Previous) and
+      (CompareText(RemoveBackslashUnlessRoot(Dir), RemoveBackslashUnlessRoot(Previous)) <> 0) then begin
+    Result := CustomMessage('ReleaseAlreadyInstalled');
+    Exit;
+  end;
+  if DirectoryHasEntries(Dir) and not IsSameReleaseDir(Dir) then
+    Result := CustomMessage('DirNotEmpty');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var ErrorText: String;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and not WizardSilent() then begin
+    ErrorText := DestinationError();
+    if ErrorText <> '' then begin
+      MsgBox(ErrorText, mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := DestinationError();
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'InstalledReleaseDirectory', WizardDirValue());
+end;
 '''
 
 def stage(args):

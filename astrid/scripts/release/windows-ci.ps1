@@ -61,26 +61,80 @@ $sig=Get-AuthenticodeSignature $iscc;if($sig.Status -ne 'Valid' -or $sig.SignerC
 $compilerHash=(Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant();$compilerVersion=(Get-Item $iscc).VersionInfo.FileVersion
 $instOutput=Join-Path $work 'installer';$installerRaw=& python $release installer --payload $payload --manifest-sha256 $mh --output $instOutput --compiler $iscc --compiler-sha256 $compilerHash --confirm-compile;CheckExit 'real installer compile'
 $installerRaw|Write-Host;$setup=Get-ChildItem $instOutput -Filter '*-unsigned-setup.exe'|Select-Object -First 1;if(-not $setup){throw 'No EXE generated'};$outExe=Join-Path $out 'ASTRID-Windows-x64-unsigned-setup.exe';Copy-Item $setup.FullName $outExe
-# Install only in a fresh temporary CI directory; no existing profiles.
-$install=Join-Path $work 'fresh-install';$smokeProfile=Join-Path $work 'fresh-profile';$installLog=Join-Path $work 'install.log'
-$p=Start-Process $outExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$installLog`"") -Wait -PassThru
-if($p.ExitCode -ne 0){throw 'Installer returned nonzero: '+$p.ExitCode}
-# Use the same byte-exact Python verifier as staging. Literal names (including
-# bracketed filenames) must never be treated as PowerShell glob patterns.
-Write-Host 'Installer returned success; checking exact installed payload and Inno records'
-& python $release verify-installed --payload $install --manifest-sha256 $mh;CheckExit 'installed payload verification'
-Write-Host 'Installed file hash verification passed; starting fresh-profile core smoke'
-$env:ASTRID_DATA_DIR=$smokeProfile;$env:ASTRID_OFFICE_WEB_ENABLE='0';$env:ASTRID_REVIEW='0'
-Push-Location (Join-Path $install 'app')
-try {
- $coreResult='{"action":"day","date":""}' | & (Join-Path $install 'runtime/python.exe') -B -I -m core.api.desktop
- CheckExit 'installed embedded core';if(-not ($coreResult|Select-Object -Last 1|ConvertFrom-Json).date){throw 'Installed profile smoke invalid'}
-} finally { Pop-Location }
-Write-Host 'Installed core smoke passed; starting native executable boot'
-# Actual native executable boot, not a certificate of interactive GUI acceptance.
-$proc=Start-Process (Join-Path $install 'ASTRID.exe') -PassThru -WorkingDirectory $install -RedirectStandardError (Join-Path $work 'native-stderr.txt') -RedirectStandardOutput (Join-Path $work 'native-stdout.txt')
-$nativeAlive=$false;try { Start-Sleep -Seconds 12;$proc.Refresh();$nativeAlive=-not $proc.HasExited;if(-not $nativeAlive){throw 'Native executable exited during boot'} } finally { if(-not $proc.HasExited){$null=$proc.CloseMainWindow();if(-not $proc.WaitForExit(5000)){Stop-Process -Id $proc.Id -Force}} }
-$qa=[ordered]@{sourceCommit=$SourceCommit;platform='windows-x64';compiled=$true;signed=$false;installerRan=$true;installedHashesVerified=$true;installedCoreFreshProfile=$true;nativeProcessSurvived12Seconds=$nativeAlive;nativeInteractiveGuiAccepted=$false;onlyOfficeServiceBundled=$false;remoteAccountAcceptance=$false;pythonVersion=$pyVersion;pythonSourceSha256=$pySourceSha;compilerVersion=$compilerVersion;compilerSha256=$compilerHash;manifestSha256=$mh}
+# Run the real compiled Setup on disposable custom directories containing spaces.
+# Per-release links avoid overwriting shortcuts from another version. The first
+# invocation deliberately omits /TASKS to verify the default checkbox choice.
+$releaseManifest=Get-Content -LiteralPath (Join-Path $payload 'ASTRID_RELEASE.json') -Raw|ConvertFrom-Json
+$releaseId=$releaseManifest.version+'-'+$mh.Substring(0,12)
+$desktopDir=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
+$programsDir=[Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+if(-not $desktopDir -or -not $programsDir){throw 'Runner shell folders unavailable'}
+$desktopLink=Join-Path $desktopDir "ASTRID $releaseId.lnk";$startLink=Join-Path $programsDir "ASTRID $releaseId.lnk"
+if((Test-Path -LiteralPath $desktopLink) -or (Test-Path -LiteralPath $startLink)){throw 'Existing release shortcut in supposedly clean runner'}
+$shell=New-Object -ComObject WScript.Shell
+function InvokeSetup([string]$destination,[string]$log,[string]$taskArg='') {
+ $argsList=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',"/LOG=`"$log`"")
+ if($destination){$argsList+=("/DIR=`"$destination`"")};if($taskArg){$argsList+=$taskArg}
+ $p=Start-Process $outExe -ArgumentList $argsList -Wait -PassThru
+ return $p.ExitCode
+}
+function RequireSetup([string]$destination,[string]$log,[string]$taskArg='') {
+ $code=InvokeSetup $destination $log $taskArg;if($code -ne 0){throw "Installer returned nonzero: $code"}
+}
+function CheckShortcut([string]$linkPath,[string]$destination) {
+ if(-not(Test-Path -LiteralPath $linkPath -PathType Leaf)){throw "Missing shortcut: $linkPath"}
+ $shortcut=$shell.CreateShortcut($linkPath);$target=Join-Path $destination 'ASTRID.exe'
+ if(($shortcut.TargetPath -ne $target) -or ($shortcut.WorkingDirectory -ne $destination) -or ($shortcut.Arguments -ne '')){throw 'Wrong shortcut target, working directory or arguments'}
+ if($shortcut.IconLocation -notmatch '^(.*),\s*0$'){throw 'Invalid shortcut icon index'}
+ if($Matches[1].Trim().Trim('"') -ne $target){throw 'Wrong shortcut icon file'}
+}
+function CheckInstalled([string]$destination) {
+ & python $release verify-installed --payload $destination --manifest-sha256 $mh;CheckExit 'installed payload verification'
+ CheckShortcut $startLink $destination
+}
+function RemoveInstall([string]$destination,[string]$log) {
+ $uninstaller=Join-Path $destination 'unins000.exe';if(-not(Test-Path -LiteralPath $uninstaller -PathType Leaf)){throw 'Missing uninstaller'}
+ $p=Start-Process $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -PassThru -Wait
+ if($p.ExitCode -ne 0){throw 'Uninstaller returned nonzero'}
+ if((Test-Path -LiteralPath $desktopLink) -or (Test-Path -LiteralPath $startLink) -or (Test-Path -LiteralPath (Join-Path $destination 'ASTRID.exe'))){throw 'Uninstaller left this release shortcut or executable'}
+}
+function SmokeInstalled([string]$destination,[string]$profile,[string]$label) {
+ $env:ASTRID_DATA_DIR=$profile;$env:ASTRID_OFFICE_WEB_ENABLE='0';$env:ASTRID_REVIEW='0'
+ Push-Location (Join-Path $destination 'app')
+ try {
+  $coreResult='{"action":"day","date":""}' | & (Join-Path $destination 'runtime/python.exe') -B -I -m core.api.desktop
+  CheckExit 'installed embedded core';if(-not ($coreResult|Select-Object -Last 1|ConvertFrom-Json).date){throw 'Installed profile smoke invalid'}
+ } finally { Pop-Location }
+ # Actual native boot from the selected directory; not interactive GUI acceptance.
+ $proc=Start-Process (Join-Path $destination 'ASTRID.exe') -PassThru -WorkingDirectory $destination -RedirectStandardError (Join-Path $work "$label-native-stderr.txt") -RedirectStandardOutput (Join-Path $work "$label-native-stdout.txt")
+ $alive=$false;try { Start-Sleep -Seconds 12;$proc.Refresh();$alive=-not $proc.HasExited;if(-not $alive){throw 'Native executable exited during boot'} } finally { if(-not $proc.HasExited){$null=$proc.CloseMainWindow();if(-not $proc.WaitForExit(5000)){Stop-Process -Id $proc.Id -Force}} }
+ if(-not $alive){throw 'Native boot gate failed'}
+}
+# Nonempty directory safety: no data overwritten by a custom path.
+$occupied=Join-Path $work 'unrelated occupied folder';New-Item -ItemType Directory $occupied|Out-Null;$marker=Join-Path $occupied 'keep.txt';Set-Content -LiteralPath $marker -Value 'unrelated fixture' -Encoding ascii;$before=(Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash
+$refused=InvokeSetup $occupied (Join-Path $work 'refused.log') '/MERGETASKS=!desktopicon'
+if($refused -eq 0 -or (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $before -or @(Get-ChildItem -LiteralPath $occupied -Force).Count -ne 1){throw 'Unsafe occupied folder accepted or modified'}
+$install=Join-Path $work 'custom installation with spaces';$smokeProfile=Join-Path $work 'fresh profile selected';$installLog=Join-Path $work 'install.log'
+RequireSetup $install $installLog
+CheckInstalled $install;CheckShortcut $desktopLink $install
+SmokeInstalled $install $smokeProfile 'selected'
+# Reinstall the same release, with no /DIR; previous path must be reused.
+RequireSetup '' (Join-Path $work 'reinstall-no-shortcut.log') '/MERGETASKS=!desktopicon'
+CheckInstalled $install;if(Test-Path -LiteralPath $desktopLink){throw 'Deselected desktop shortcut remains after reinstall'}
+RequireSetup '' (Join-Path $work 'reinstall-shortcut.log') '/MERGETASKS=desktopicon'
+CheckInstalled $install;CheckShortcut $desktopLink $install
+RemoveInstall $install (Join-Path $work 'uninstall-selected.log')
+if(-not(Test-Path -LiteralPath $smokeProfile -PathType Container)){throw 'Uninstall removed the external profile'}
+# Independent clean install with unchecked task and a different custom path.
+$otherInstall=Join-Path $work 'second installation without shortcut';$otherProfile=Join-Path $work 'fresh profile unchecked'
+RequireSetup $otherInstall (Join-Path $work 'install-unchecked.log') '/MERGETASKS=!desktopicon'
+CheckInstalled $otherInstall;if(Test-Path -LiteralPath $desktopLink){throw 'Unchecked desktop shortcut created'}
+SmokeInstalled $otherInstall $otherProfile 'unchecked'
+RemoveInstall $otherInstall (Join-Path $work 'uninstall-unchecked.log')
+if(-not(Test-Path -LiteralPath $otherProfile -PathType Container)){throw 'Uninstall removed the second external profile'}
+$nativeAlive=$true
+Write-Host 'Custom paths, default and unchecked links, shortcut target/icon, same-release reinstall and uninstall passed.'
+$qa=[ordered]@{sourceCommit=$SourceCommit;platform='windows-x64';compiled=$true;signed=$false;installerRan=$true;installedHashesVerified=$true;installedCoreFreshProfile=$true;nativeProcessSurvived12Seconds=$nativeAlive;nativeInteractiveGuiAccepted=$false;customInstallPathsWithSpaces=$true;desktopShortcutDefaultChecked=$true;desktopShortcutUncheckedFresh=$true;desktopShortcutTargetWorkingDirIconVerified=$true;sameReleaseReinstallKeepsPathAndReappliesShortcut=$true;uninstallRemovesOwnLinksPreservesProfiles=$true;occupiedDirectoryRefused=$true;installerInteractiveWizardAccepted=$false;onlyOfficeServiceBundled=$false;remoteAccountAcceptance=$false;pythonVersion=$pyVersion;pythonSourceSha256=$pySourceSha;compilerVersion=$compilerVersion;compilerSha256=$compilerHash;manifestSha256=$mh}
 $qa|ConvertTo-Json -Depth 6|Set-Content (Join-Path $out 'WINDOWS-CI-QA.json') -Encoding utf8
 Copy-Item (Join-Path $payload 'ASTRID_RELEASE.json') $out;Copy-Item (Join-Path $inputs 'reviewed-inputs.json') $out;Copy-Item (Join-Path $inputs 'THIRD-PARTY-NOTICES.txt') $out
 Get-ChildItem $out -File|Sort-Object Name|ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }|Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii

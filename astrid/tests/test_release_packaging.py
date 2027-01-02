@@ -49,4 +49,14 @@ class ReleasePackaging(unittest.TestCase):
  def test_installer_is_versioned_local_no_physical_profile_or_autorun(self):
   p,_m,h=self.fixture_payload();s=r.installer_script(p,'0.1.0',self.root/'out',h)
   self.assertIn('PrivilegesRequired=lowest',s);self.assertIn('ASTRID-release-0.1.0-'+h[:12],s);self.assertIn('releases\\0.1.0-'+h[:12],s);self.assertNotIn('[Run]',s);self.assertNotIn('[Registry]',s);self.assertNotIn('[UninstallDelete]',s);self.assertNotIn('profiles',s);self.assertNotIn('ASTRID_DATA_DIR',s)
+ def test_installer_real_directory_page_and_optional_versioned_desktop_link(self):
+  p,_m,h=self.fixture_payload();s=r.installer_script(p,'0.1.0',self.root/'out with spaces',h);release_id='0.1.0-'+h[:12]
+  self.assertIn('DisableDirPage=no',s);self.assertNotIn('DisableDirPage=yes',s);self.assertIn('AppendDefaultDirName=no',s);self.assertIn('UsePreviousAppDir=yes',s);self.assertIn('UsePreviousTasks=yes',s);self.assertIn('AllowRootDirectory=no',s);self.assertIn('AlwaysShowDirOnReadyPage=yes',s)
+  task=s.split('[Tasks]\n',1)[1].split('\n[',1)[0];self.assertIn('Name: "desktopicon"',task);self.assertNotIn('unchecked',task)
+  icons=s.split('[Icons]\n',1)[1].split('\n[',1)[0].splitlines();self.assertEqual(len(icons),2)
+  self.assertIn('{userprograms}\\ASTRID '+release_id,icons[0]);self.assertNotIn('Tasks:',icons[0]);self.assertIn('{userdesktop}\\ASTRID '+release_id,icons[1]);self.assertIn('Tasks: desktopicon',icons[1])
+  for line in icons:
+   self.assertIn('Filename: "{app}\\ASTRID.exe"',line);self.assertIn('WorkingDir: "{app}"',line);self.assertIn('IconFilename: "{app}\\ASTRID.exe"; IconIndex: 0',line)
+  deletion=s.split('[InstallDelete]\n',1)[1].split('\n[',1)[0];self.assertIn('{userdesktop}\\ASTRID '+release_id+'.lnk',deletion);self.assertIn('Tasks: not desktopicon; Check: SameReleaseAtDestination',deletion);self.assertNotIn('*',deletion)
+  self.assertIn('CompareText(GetSHA256OfFile(Marker), '+repr(h)+') = 0',s);self.assertIn('DirectoryHasEntries(Dir) and not IsSameReleaseDir(Dir)',s);self.assertIn('function PrepareToInstall',s);self.assertIn("GetPreviousData('InstalledReleaseDirectory', '')",s);self.assertIn('OutputDir='+str((self.root/'out with spaces').resolve()),s)
 if __name__=='__main__':unittest.main()
