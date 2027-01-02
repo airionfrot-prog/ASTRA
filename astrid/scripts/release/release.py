@@ -154,11 +154,20 @@ def write_manifest(root,version,inputs,source_commit):
  marker={'schema':'astrid-release-v1','version':version,'sourceCommit':source_commit,'platform':'windows-x64','signed':False,'nativeAcceptance':False,'inputHashes':inputs,'files':scan_payload(root)}
  (root/'ASTRID_RELEASE.json').write_text(json.dumps(marker,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n',encoding='utf8');return marker
 
-def validate_payload(root,expected_manifest=None):
+def validate_payload(root,expected_manifest=None,installed=False):
  m=source_file(root,'ASTRID_RELEASE.json')
  if expected_manifest and (not HEX.fullmatch(expected_manifest) or digest(m)!=expected_manifest):fail('manifest_digest_mismatch')
  data=json.loads(m.read_text(encoding='utf8'))
- if data.get('schema')!='astrid-release-v1' or data.get('platform')!='windows-x64' or data.get('files')!=scan_payload(root):fail('payload_integrity_mismatch')
+ actual=scan_payload(root)
+ if installed:
+  # Inno creates these exact root uninstall records after unpacking. Never
+  # exclude an arbitrary directory, modified payload file or path wildcard.
+  uninstall={'unins000.dat','unins000.exe','unins000.msg'}
+  if any(row['path'].casefold() in uninstall for row in data.get('files',[])):fail('unexpected_manifest_uninstaller')
+  extra={row['path'].casefold() for row in actual}&uninstall
+  if not {'unins000.dat','unins000.exe'}<=extra:fail('installed_uninstaller_missing')
+  actual=[row for row in actual if row['path'].casefold() not in uninstall]
+ if data.get('schema')!='astrid-release-v1' or data.get('platform')!='windows-x64' or data.get('files')!=actual:fail('payload_integrity_mismatch')
  if not VERSION.fullmatch(str(data.get('version',''))) or not all((root/p).is_file() for p in ('ASTRID.exe','runtime/python.exe','app/core/api/desktop.py')):fail('payload_layout_invalid')
  return data
 
@@ -249,13 +258,14 @@ def main(argv=None):
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
  a=sub.add_parser('stage');a.add_argument('--inputs',required=True,type=Path);a.add_argument('--output',required=True,type=Path);a.add_argument('--confirm-stage',action='store_true')
  a=sub.add_parser('verify');a.add_argument('--payload',required=True,type=Path);a.add_argument('--manifest-sha256',required=True)
+ a=sub.add_parser('verify-installed');a.add_argument('--payload',required=True,type=Path);a.add_argument('--manifest-sha256',required=True)
  a=sub.add_parser('zip');a.add_argument('--payload',required=True,type=Path);a.add_argument('--manifest-sha256',required=True);a.add_argument('--output',required=True,type=Path)
  a=sub.add_parser('installer');a.add_argument('--payload',required=True,type=Path);a.add_argument('--manifest-sha256',required=True);a.add_argument('--output',required=True,type=Path);a.add_argument('--compiler',required=True,type=Path);a.add_argument('--compiler-sha256',required=True);a.add_argument('--confirm-compile',action='store_true')
  args=p.parse_args(argv)
  try:
   if args.cmd=='stage':stage(args);return 0
-  payload=args.payload.resolve();m=validate_payload(payload,args.manifest_sha256)
-  if args.cmd=='verify':print(json.dumps({'verified':True,'files':len(m['files']),'nativeAcceptance':False}));return 0
+  payload=args.payload.resolve();m=validate_payload(payload,args.manifest_sha256,installed=args.cmd=='verify-installed')
+  if args.cmd in ('verify','verify-installed'):print(json.dumps({'verified':True,'files':len(m['files']),'nativeAcceptance':False}));return 0
   if args.cmd=='zip':print(json.dumps({'zipSha256':zip_payload(payload,args.output),'nativeAcceptance':False}));return 0
   if os.name!='nt' or not args.confirm_compile:fail('windows_compiler_and_explicit_confirmation_required')
   compiler=args.compiler.resolve();regular(compiler)

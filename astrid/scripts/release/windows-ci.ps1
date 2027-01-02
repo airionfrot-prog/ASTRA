@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$So
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REPOSITORY -ne 'airionfrot-prog/ASTRA') { throw 'CI runner only' }
 function CheckExit([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step failed: $LASTEXITCODE" } }
-function CheckHash($file,$hash) { if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Official download digest mismatch' } }
+function CheckHash($file,$hash) { $receipt=Get-FileHash -LiteralPath $file -Algorithm SHA256; if (-not $receipt -or $receipt.Hash.ToLowerInvariant() -ne $hash) { throw 'Official download digest mismatch' } }
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $repo=(Resolve-Path (Join-Path $root '..')).Path
 if ((& git -C $repo rev-parse HEAD).Trim() -ne $SourceCommit) { throw 'Unexpected source SHA' }
@@ -57,27 +57,30 @@ if(-not(Test-Path $iscc)){
  if($p.ExitCode -ne 0){throw 'Inno setup on CI failed'};$iscc=Join-Path $innoDir 'ISCC.exe'
 }
 $sig=Get-AuthenticodeSignature $iscc;if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.|Martijn Laan'){throw 'Compiler Authenticode not approved'}
-$compilerHash=(Get-FileHash $iscc -Algorithm SHA256).Hash.ToLowerInvariant();$compilerVersion=(Get-Item $iscc).VersionInfo.FileVersion
+$compilerHash=(Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant();$compilerVersion=(Get-Item $iscc).VersionInfo.FileVersion
 $instOutput=Join-Path $work 'installer';$installerRaw=& python $release installer --payload $payload --manifest-sha256 $mh --output $instOutput --compiler $iscc --compiler-sha256 $compilerHash --confirm-compile;CheckExit 'real installer compile'
 $installerRaw|Write-Host;$setup=Get-ChildItem $instOutput -Filter '*-unsigned-setup.exe'|Select-Object -First 1;if(-not $setup){throw 'No EXE generated'};$outExe=Join-Path $out 'ASTRID-Windows-x64-unsigned-setup.exe';Copy-Item $setup.FullName $outExe
 # Install only in a fresh temporary CI directory; no existing profiles.
 $install=Join-Path $work 'fresh-install';$smokeProfile=Join-Path $work 'fresh-profile';$installLog=Join-Path $work 'install.log'
 $p=Start-Process $outExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$installLog`"") -Wait -PassThru
 if($p.ExitCode -ne 0){throw 'Installer returned nonzero: '+$p.ExitCode}
-$manifest=Get-Content (Join-Path $install 'ASTRID_RELEASE.json') -Raw|ConvertFrom-Json
-CheckHash (Join-Path $install 'ASTRID_RELEASE.json') $mh
-foreach($row in $manifest.files){CheckHash (Join-Path $install ($row.path.Replace('/','\'))) $row.sha256}
+# Use the same byte-exact Python verifier as staging. Literal names (including
+# bracketed filenames) must never be treated as PowerShell glob patterns.
+Write-Host 'Installer returned success; checking exact installed payload and Inno records'
+& python $release verify-installed --payload $install --manifest-sha256 $mh;CheckExit 'installed payload verification'
+Write-Host 'Installed file hash verification passed; starting fresh-profile core smoke'
 $env:ASTRID_DATA_DIR=$smokeProfile;$env:ASTRID_OFFICE_WEB_ENABLE='0';$env:ASTRID_REVIEW='0'
 Push-Location (Join-Path $install 'app')
 try {
  $coreResult='{"action":"day","date":""}' | & (Join-Path $install 'runtime/python.exe') -B -I -m core.api.desktop
  CheckExit 'installed embedded core';if(-not ($coreResult|Select-Object -Last 1|ConvertFrom-Json).date){throw 'Installed profile smoke invalid'}
 } finally { Pop-Location }
+Write-Host 'Installed core smoke passed; starting native executable boot'
 # Actual native executable boot, not a certificate of interactive GUI acceptance.
 $proc=Start-Process (Join-Path $install 'ASTRID.exe') -PassThru -WorkingDirectory $install -RedirectStandardError (Join-Path $work 'native-stderr.txt') -RedirectStandardOutput (Join-Path $work 'native-stdout.txt')
 $nativeAlive=$false;try { Start-Sleep -Seconds 12;$proc.Refresh();$nativeAlive=-not $proc.HasExited;if(-not $nativeAlive){throw 'Native executable exited during boot'} } finally { if(-not $proc.HasExited){$null=$proc.CloseMainWindow();if(-not $proc.WaitForExit(5000)){Stop-Process -Id $proc.Id -Force}} }
 $qa=[ordered]@{sourceCommit=$SourceCommit;platform='windows-x64';compiled=true;signed=false;installerRan=true;installedHashesVerified=true;installedCoreFreshProfile=true;nativeProcessSurvived12Seconds=$nativeAlive;nativeInteractiveGuiAccepted=false;onlyOfficeServiceBundled=false;remoteAccountAcceptance=false;pythonVersion=$pyVersion;pythonSourceSha256=$pySourceSha;compilerVersion=$compilerVersion;compilerSha256=$compilerHash;manifestSha256=$mh}
 $qa|ConvertTo-Json -Depth 6|Set-Content (Join-Path $out 'WINDOWS-CI-QA.json') -Encoding utf8
 Copy-Item (Join-Path $payload 'ASTRID_RELEASE.json') $out;Copy-Item (Join-Path $inputs 'reviewed-inputs.json') $out;Copy-Item (Join-Path $inputs 'THIRD-PARTY-NOTICES.txt') $out
-Get-ChildItem $out -File|Sort-Object Name|ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }|Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+Get-ChildItem $out -File|Sort-Object Name|ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }|Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
 Write-Host 'Installer+portable real native Windows smoke complete. Unsigned CI test build; not owner-machine acceptance.'

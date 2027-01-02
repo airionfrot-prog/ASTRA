@@ -12,6 +12,17 @@ class ReleasePackaging(unittest.TestCase):
   p,m,h=self.fixture_payload();self.assertEqual(r.validate_payload(p,h)['version'],'0.1.0');self.assertFalse(m['nativeAcceptance']);one=self.root/'one.zip';two=self.root/'two.zip';self.assertEqual(r.zip_payload(p,one),r.zip_payload(p,two));self.assertEqual(one.read_bytes(),two.read_bytes());(p/'ASTRID.exe').write_bytes(b'changed')
   with self.assertRaisesRegex(r.Error,'payload_integrity'):r.validate_payload(p,h)
   with self.assertRaises(r.Error):r.zip_payload(p,one)
+ def test_installed_hash_verification_uses_literal_paths_and_exact_extras(self):
+  p,m,h=self.fixture_payload();(p/'app/[literal].py').write_bytes(b'# bracketed filename')
+  m=r.write_manifest(p,'0.1.0',{'fixture':'not-real'},'a'*40);h=r.digest(p/'ASTRID_RELEASE.json')
+  with self.assertRaisesRegex(r.Error,'installed_uninstaller_missing'):r.validate_payload(p,h,installed=True)
+  for n in ('unins000.exe','unins000.dat'):(p/n).write_bytes(b'synthetic Inno record')
+  self.assertEqual(r.validate_payload(p,h,installed=True)['files'],m['files'])
+  with self.assertRaisesRegex(r.Error,'payload_integrity_mismatch'):r.validate_payload(p,h)
+  (p/'unexpected.exe').write_bytes(b'injected payload')
+  with self.assertRaisesRegex(r.Error,'payload_integrity_mismatch'):r.validate_payload(p,h,installed=True)
+  (p/'unexpected.exe').unlink();(p/'app/[literal].py').write_bytes(b'tampered')
+  with self.assertRaisesRegex(r.Error,'payload_integrity_mismatch'):r.validate_payload(p,h,installed=True)
  def test_zip_path_safety(self):
   for name in ('../outside','C:/outside','x/CON.txt','nested/../escape','x/a.','x\\b','x/secret:stream','x//a'):
    with self.subTest(name=name):
