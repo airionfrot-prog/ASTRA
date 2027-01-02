@@ -23,8 +23,10 @@ $pySourceSha='710c3e75dac8b2f258d9cd0f76e5c4c2e9175fac9e249c98901552f7cf33b7dd';
 & tar.exe -xzf $sourceArchive -C $work;CheckExit 'CPython source extraction'
 $cp=Join-Path $work "Python-$pyVersion";$build=Join-Path $cp 'PCbuild/amd64';$env:PYTHON=(Get-Command python.exe).Source
 Push-Location $cp
-# PCbuild/python.props knows VS17, not VS18; do not silently fall back to v140.
-try { & (Join-Path $cp 'PCbuild/build.bat') -e -p x64 -c Release --no-tkinter '/p:PlatformToolset=v143' '/p:BasePlatformToolset=v143';CheckExit 'CPython source build (MSVC v143)' } finally { Pop-Location }
+# MSBuild imports environment variables as properties. Avoid passing property
+# assignments through build.bat's %1..%9 parser, which splits on '=' (MSB1008).
+$env:PlatformToolset='v143';$env:BasePlatformToolset='v143'
+try { & (Join-Path $cp 'PCbuild/build.bat') -e -p x64 -c Release --no-tkinter;CheckExit 'CPython source build (MSVC v143)' } finally { Pop-Location }
 $embedded=Join-Path $inputs "python-$pyVersion-embed-amd64.zip";$py=Join-Path $build 'python.exe'
 & $py -c "import sys,sqlite3,ssl;assert sys.version.split()[0]=='$pyVersion';sqlite3.connect(':memory:').execute('create virtual table v using fts5(x)');print(ssl.OPENSSL_VERSION)";CheckExit 'CPython runtime FTS/SSL smoke'
 & $py (Join-Path $cp 'PC/layout') -s $cp -b $build --preset-embed --zip $embedded;CheckExit 'CPython embedded layout'
