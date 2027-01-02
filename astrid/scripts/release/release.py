@@ -119,7 +119,7 @@ def copy_app(root,dst):
  repo=Path(subprocess.check_output(['git','-C',str(root),'rev-parse','--show-toplevel'],text=True).strip()).resolve()
  prefix=root.resolve().relative_to(repo).as_posix()
  prefix='' if prefix=='.' else prefix+'/'
- selected=('core','docs','tests/fixtures','requirements.lock','requirements-office.txt','requirements-browser.txt','requirements-embeddings.txt','requirements-keychain.txt','requirements-model-verification.txt')
+ selected=('core','docs','tests/fixtures','requirements.lock','requirements-office.txt','requirements-browser.txt','requirements-embeddings.txt','requirements-keychain.txt','requirements-model-verification.txt','scripts/OfficePreflight.ps1')
  rows=subprocess.check_output(['git','-C',str(repo),'ls-tree','-r','-z','HEAD','--',*(prefix+x for x in selected)])
  for row in rows.split(b'\0'):
   if not row:continue
@@ -212,7 +212,7 @@ def stage(args):
  from importlib.metadata import version as installed_version
  if installed_version('pip')!='26.3' or installed_version('packaging')!='26.4':fail('reviewed_builder_dependency_versions_required')
  inp=args.inputs.resolve();config=json.loads((inp/'reviewed-inputs.json').read_text(encoding='utf8'))
- if set(config)!={'schema','version','sourceCommit','pythonVersion','python','exe','wheels'} or config['schema']!='astrid-reviewed-release-inputs-v1':fail('invalid_input_manifest')
+ if set(config) not in ({'schema','version','sourceCommit','pythonVersion','python','exe','wheels'},{'schema','version','sourceCommit','pythonVersion','python','exe','wheels','notices'}) or config['schema']!='astrid-reviewed-release-inputs-v1':fail('invalid_input_manifest')
  version=config['version'];commit=config['sourceCommit'];python_version=config['pythonVersion'];
  if not isinstance(python_version,str) or not re.fullmatch(r'3\.12\.[0-9]+',python_version):fail('invalid_python_version')
  if not VERSION.fullmatch(version) or not re.fullmatch('[a-f0-9]{40}',commit):fail('invalid_release_identity')
@@ -228,6 +228,7 @@ def stage(args):
  with tempfile.TemporaryDirectory(prefix='astrid-release-',dir=target.parent) as tmp:
   draft=Path(tmp)/'payload';draft.mkdir();runtime=draft/'runtime';runtime.mkdir();app=draft/'app';app.mkdir()
   unpack_embedded(pyzip,runtime);copy_app(ROOT,app);shutil.copyfile(exe,draft/'ASTRID.exe')
+  if 'notices' in config:shutil.copyfile(approved(inp,config['notices'],'.txt'),app/'THIRD-PARTY-NOTICES.txt')
   wh=Path(tmp)/'wheels';wh.mkdir();lines=[]
   for n,(p,v,_deps,h) in sorted(wheels.items()):shutil.copyfile(p,wh/p.name);lines.append(f'{n}=={v} --hash=sha256:{h}')
   lock=Path(tmp)/'vendor.lock';lock.write_text('\n'.join(lines)+'\n',encoding='utf8')
@@ -241,7 +242,7 @@ def stage(args):
   subprocess.run([str(runtime/'python.exe'),'-B','-I','-c',init],cwd=app,env=env,check=True,timeout=60)
   smoke=Path(tmp)/'fixture-profile';e={**env,'ASTRID_DATA_DIR':str(smoke)};q=subprocess.run([str(runtime/'python.exe'),'-B','-I','-m','core.api.desktop'],input=b'{"action":"day","date":""}\n',cwd=app,env=e,capture_output=True,timeout=90,check=True)
   if not json.loads(q.stdout).get('date'):fail('embedded_core_smoke_failed')
-  write_manifest(draft,version,{'python':config['python']['sha256'],'exe':config['exe']['sha256'],'wheels':{n:h for n,(_p,_v,_d,h) in sorted(wheels.items())}},commit);validate_payload(draft);draft.rename(target)
+  write_manifest(draft,version,{'python':config['python']['sha256'],'exe':config['exe']['sha256'],'wheels':{n:h for n,(_p,_v,_d,h) in sorted(wheels.items())},**({'notices':config['notices']['sha256']} if 'notices' in config else {})},commit);validate_payload(draft);draft.rename(target)
  print(json.dumps({'staged':True,'nativeDependenciesSmoke':True,'nativePackageAccepted':False,'manifestSha256':digest(target/'ASTRID_RELEASE.json')}))
 
 def main(argv=None):

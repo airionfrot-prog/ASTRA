@@ -151,8 +151,18 @@ def package(data,kind,depth=0,budget=None):
                 parts[name]=sha(b)
                 if '/embeddings/' in folded:
                     # Ordinary embedded chart workbooks are supported, OLE/other arbitrary binaries are not.
-                    if depth or not folded.endswith('.xlsx'):stop('office_embedded_active_content')
-                    package(b,'xlsx',depth+1,budget)
+                    if depth:stop('office_embedded_active_content')
+                    if folded.endswith('.xlsx'):package(b,'xlsx',depth+1,budget)
+                    elif '/embeddings/_rels/' in folded and folded.endswith('.xlsx.rels'):
+                        # ONLYOFFICE emits an empty relationship sidecar for a
+                        # passive chart workbook. Require the exact sibling and
+                        # the empty standard Relationships root; no targets.
+                        peer=name.replace('/_rels/','/').removesuffix('.rels')
+                        probe=b.replace(b'\x00',b'').upper()
+                        if peer not in member_names or b'<!DOCTYPE' in probe or b'<!ENTITY' in probe:stop('office_embedded_active_content')
+                        relroot=ET.fromstring(b)
+                        if relroot.tag!='{http://schemas.openxmlformats.org/package/2006/relationships}Relationships' or len(relroot) or relroot.attrib or (relroot.text or '').strip():stop('office_embedded_active_content')
+                    else:stop('office_embedded_active_content')
                 if folded.endswith(('.xml','.rels','.svg')):
                     # Reject DTD/ENTITY even in UTF-16 encoded XML before parser invocation.
                     probe=b.replace(b'\x00',b'').upper()
@@ -180,7 +190,13 @@ def package(data,kind,depth=0,budget=None):
                                 else:root_dir.append(part)
                             if '/'.join(root_dir) not in member_names:stop('office_relationship_target_missing')
                     if name=='[Content_Types].xml':
-                        if any(re.search(r'macroenabled|vbaProject|activeX|oleObject',n.get('ContentType',''),re.I) for n in root):stop('office_active_or_external_content')
+                        for n in root:
+                            if not re.search(r'macroenabled|vbaProject|activeX|oleObject',n.get('ContentType',''),re.I):continue
+                            # Some official OOXML editors declare unused generic OLE .bin
+                            # defaults. They represent no active content when no matching
+                            # part exists. Active overrides or actual matching parts remain denied.
+                            ext=n.get('Extension','').casefold()
+                            if n.tag.rsplit('}',1)[-1]!='Default' or ext!='bin' or n.get('ContentType','').casefold()!='application/vnd.openxmlformats-officedocument.oleobject' or any(x.casefold().endswith('.bin') for x in member_names):stop('office_active_or_external_content')
                         if not any(n.get('PartName')=='/'+ROOTS[kind] and n.get('ContentType')==CTYPES[kind] for n in root):
                             stop('office_format_mismatch')
                     instructions=[]

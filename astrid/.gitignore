@@ -15,3 +15,10 @@ desktop-build.log
 cargo-fetch.log
 
 .deps/
+
+# generated, pinned Apache Docs browser payload (source already in workspace)
+apps/desktop/public/astrid-office-docs/renderer.js
+apps/desktop/public/astrid-office-docs/renderer.css
+apps/desktop/public/astrid-office-docs/frid.css
+apps/desktop/public/astrid-office-docs/THIRD-PARTY-NOTICES.txt
+apps/desktop/public/astrid-office-docs/GENOFFICE-LICENSE.txt

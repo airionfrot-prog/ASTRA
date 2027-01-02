@@ -154,7 +154,7 @@ def disable_inherited(db):
         db.execute("UPDATE rt_state SET v=json_set(v,'$.state','cancelled','$.error','restored_pending_review') WHERE k LIKE 'plan:%' AND json_extract(v,'$.state') IN ('queued','running','paused')")
         db.execute("UPDATE rt_state SET v=json_set(v,'$.shared',json('false'),'$.planMode',json('false'),'$.remoteRunControl',json('false')) WHERE k LIKE 'voice:session:%'")
         db.execute("UPDATE rt_state SET v=json_remove(json_set(v,'$.status','error','$.error','restored_pending_review'),'$.lease','$.leaseUntil','$.retryAt') WHERE k LIKE 'voice:turn:%' AND json_extract(v,'$.status') IN ('queued','running')")
-        db.execute("DELETE FROM rt_state WHERE k LIKE 'model-assets:%' OR k LIKE 'context:%' OR k LIKE 'voice:context:%' OR k LIKE 'voice:share:%' OR k LIKE 'voice:plan-mode:%' OR k LIKE 'voice:run-grant:%' OR k LIKE 'voice:run-control:%' OR k LIKE 'credential:%' OR k LIKE 'study-series:%' OR k LIKE 'session-grant:%'")
+        db.execute("DELETE FROM rt_state WHERE k LIKE 'model-assets:%' OR k LIKE 'context:%' OR k LIKE 'voice:context:%' OR k LIKE 'voice:share:%' OR k LIKE 'voice:plan-mode:%' OR k LIKE 'voice:run-grant:%' OR k LIKE 'voice:run-control:%' OR k LIKE 'credential:%' OR k LIKE 'study-series:%' OR k LIKE 'session-grant:%' OR k LIKE 'office-read-grant:%'")
         db.execute("DELETE FROM rt_state WHERE k='release-monitor:config'")
         db.execute("UPDATE rt_state SET v=json_set(v,'$.claim',NULL) WHERE k LIKE 'release-monitor:state:%' AND json_valid(v)")
         for service in ('moodle','telegram-bot'):

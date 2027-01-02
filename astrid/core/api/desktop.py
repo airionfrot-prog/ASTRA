@@ -28,6 +28,9 @@ def dispatch(db, folder, request):
         return {'error':'dsh_host_required'}
     if isinstance(request,dict) and request.get('op')=='worker_restart':
         return {'error':'supervised_dsh_worker_required'}
+    if isinstance(request,dict) and request.get('op')=='office_web':
+        from core.application.office_web import handle as office_web
+        return office_web(db,folder,request)
     if isinstance(request,dict) and request.get('op')=='office_handoff':
         from core.application.office_handoff import handle as office_handoff
         return office_handoff(db,folder,request)

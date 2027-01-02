@@ -535,7 +535,8 @@ function run(input,signal){
      else if(parsed.action==='disconnect')w.telegramOpen=false
      else if(parsed.action==='status')w.telegramOpen=!!response.value?.connected
     }
-    w.idle=setTimeout(()=>{if(worker===w)worker=undefined;w.child.stdin.end()},w.telegramOpen?1260000:60000)
+    if(parsed.op==='office_web'&&response?.ok){if(parsed.action==='open')w.officeWebOpen=true;else if(parsed.action==='close'||parsed.action==='archive')w.officeWebOpen=false}
+    w.idle=setTimeout(()=>{if(worker===w)worker=undefined;w.child.stdin.end()},w.officeWebOpen?21600000:w.telegramOpen?1260000:60000)
    w.idle.unref()
    resolve(response)
   }
@@ -679,7 +680,7 @@ function registerAgent(ctx,send){
  }
  const calendarMutations=new Set(['event_create','event_update','event_delete','task_create','task_update','task_delete','series_commit'])
  const agentMutations=new Set(['create','update','delete','restore','memory_save','document_create','office_create','document_replace','slide_write','cell_write','grade_add',...[...calendarMutations].filter(a=>a!=='series_commit').map(a=>'calendar_'+a)])
- const isMutation=c=>c.op==='office_handoff'&&!['catalog','list','get','candidate_get'].includes(c.action)||c.op==='restore'&&c.action!=='status'||c.op==='plotter'&&c.action==='preview'||c.op==='runtime'&&['notifications.read','recording.suggestions.accept','voice.turn.cancel','voice.session.runControl'].includes(c.action)||c.op==='assessment'&&c.action==='save_review'||c.op==='browser'&&c.action!=='catalog'||c.op==='author'&&c.action==='compose'||c.op==='telegram'&&!['status','auth_state','send_status'].includes(c.action)||c.op==='project'&&['start','cancel','sandbox_prepare','sandbox_start','sandbox_cancel','sandbox_artifact'].includes(c.action)||c.op==='runtime'&&c.action==='model.assets.verify'||c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop|submit|share|remove|useEnvironment|close|activate|context|planMode|accept|reject))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
+ const isMutation=c=>['office_handoff','office_web'].includes(c.op)&&!['catalog','list','get','candidate_get'].includes(c.action)||c.op==='restore'&&c.action!=='status'||c.op==='plotter'&&c.action==='preview'||c.op==='runtime'&&['notifications.read','recording.suggestions.accept','voice.turn.cancel','voice.session.runControl'].includes(c.action)||c.op==='assessment'&&c.action==='save_review'||c.op==='browser'&&c.action!=='catalog'||c.op==='author'&&c.action==='compose'||c.op==='telegram'&&!['status','auth_state','send_status'].includes(c.action)||c.op==='project'&&['start','cancel','sandbox_prepare','sandbox_start','sandbox_cancel','sandbox_artifact'].includes(c.action)||c.op==='runtime'&&c.action==='model.assets.verify'||c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop|submit|share|remove|useEnvironment|close|activate|context|planMode|accept|reject))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
  function notifyClients(){serial++;for(const notify of [...subscribers])try{notify()}catch{}}
  function enqueue(input,signal){
   return new Promise((resolve,reject)=>{
@@ -945,7 +946,7 @@ export function apply(ctx,config={}){
    if(op==='tiny_live')return await tinySession(command,send,enqueue)
    if(op==='system_audio')return await systemAudio(command,send)
    if(op==='pulse'){if(since===serial&&subscribers.size<4){await new Promise(resolve=>{function finish(){clearTimeout(timer);subscribers.delete(finish);res.off('close',finish);resolve()}const timer=setTimeout(finish,2300);subscribers.add(finish);res.once('close',finish)});if(res.destroyed)return}if(!linked){linked=true;marker('client-connected')}return send(200,{ok:true,value:serial})}
-   if(!['sync','read','search','status','asset','retrieve','calendar','runtime','project','telegram','author','browser','assessment','restore','plotter','office_handoff'].includes(op))return send(400,{error:'operation'})
+   if(!['sync','read','search','status','asset','retrieve','calendar','runtime','project','telegram','author','browser','assessment','restore','plotter','office_handoff','office_web'].includes(op))return send(400,{error:'operation'})
    pending++
    const controller=new AbortController()
    const closed=()=>{if(!res.writableEnded)controller.abort()}

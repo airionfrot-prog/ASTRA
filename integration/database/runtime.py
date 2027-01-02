@@ -10,6 +10,7 @@ from core.application.runtime_entities import (RuntimeProblem,stop,now,enc,uid,t
 # tool: level, args, adapter; level is set by the program, not by stored content.
 TOOLS={
  'office.author':('local',['spec'],'office-author'),
+ 'office.inspect':('read',['id','revision','digest'],'office-binary'), 'office.edit':('local',['id','revision','digest','changes'],'office-binary'),
  'source.extract':('read',['sourceIds','query'],'local'), 'source.verify':('read',['citations'],'local'), 'source.compose':('prepare',['title','citations'],'local'),
  'memory.search':('read',['query'],'local'), 'study.get_subject':('read',['id'],'local'),
  'study.find_topic':('read',['query'],'local'), 'calendar.find_events':('read',['start','end','timezone'],'local'),
@@ -24,8 +25,8 @@ TOOLS={
  'plotter.start':('critical',['id'],'physical-plotter'), 'course.import':('prepare',['courseId','materials'],'local'),
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
-READS={'study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
-WRITES={'model.monitor.configure','model.monitor.check','model.monitor.read','recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
+READS={'office.file.inspect','office.file.status','office.file.previewEdit','study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
+WRITES={'office.file.share','model.monitor.configure','model.monitor.check','model.monitor.read','recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
     from core.application.runtime_policy import denied
@@ -39,7 +40,11 @@ def route_catalog(db=None):
         office=dependency_status()
         office_available=office.get('pptx') or office.get('xlsx')
     except ImportError:office_available=False
-    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='office.author' and office_available or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready(db)
+    try:
+        from core.application.runtime_office_edit import dependencies
+        binary_available=dependencies()
+    except ImportError:binary_available=False
+    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='office.author' and office_available or k in ('office.inspect','office.edit') and binary_available or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready(db)
     return {'version':1,'items':[{'name':k,'permission':v[0],'inputSchema':schema(k,v[1])[0],'outputSchema':schema(k,v[1])[1],'adapter':v[2],'available':available(k,v) and not denied(db,k,v[0]),'permissionDenied':denied(db,k,v[0]),'error':'permission_denied' if denied(db,k,v[0]) else None if available(k,v) else 'adapter_required'} for k,v in TOOLS.items()], 'entityKinds':list(KINDS.values()),'memoryKinds':sorted(MEMORIES),'runStates':sorted(RUNSTATES)}
 def params(tool,args,allow_refs=False):
     from core.application.runtime_contracts import validate
@@ -88,6 +93,9 @@ def resolve(db,q):
     if decision not in ('accept','reject') or p['status']!='pending':stop('conflict')
     if 'revision' in q and q['revision']!=p['revision']:stop('conflict')
     args=params(p['tool'],q.get('edited',p['args']));rid=p['runId']
+    if decision=='accept' and p['tool']=='office.edit':
+        from core.application.runtime_office_edit import preview as office_preview
+        office_preview(db,args)
     if decision=='accept' and p['tool']=='office.author' and 'citations' in args:
         from core.application.runtime_evidence import checks
         if not checks(db,{'citations':args['citations']})['allVerified']:stop('source_context_changed')
@@ -136,6 +144,12 @@ def perform(db,folder,tool,a,run_id=None):
     if tool=='course.sync':
         from core.application.runtime_connectors import moodle
         return moodle(a,db=db)
+    if tool=='office.inspect':
+        from core.application.runtime_office_edit import inspect as office_inspect
+        return office_inspect(db,a)
+    if tool=='office.edit':
+        from core.application.runtime_office_edit import apply as office_apply
+        return office_apply(db,a,run_id)
     if tool=='office.author':
         # Only the already approved local run reaches this internal branch.
         # The owner author endpoint itself remains inaccessible to agent RPC.
@@ -338,10 +352,13 @@ def model_result(db,run):
     if tool in ('source.extract','source.verify','source.compose'):
         from core.application.runtime_evidence import model_result as safe_evidence
         return safe_evidence(db,tool,value)
-    if tool=='office.author':
+    if tool=='office.inspect':
+        from core.application.runtime_office_edit import model_inspect
+        return model_inspect(db,value)
+    if tool in ('office.author','office.edit'):
         f=native(db,value.get('artifactId'),True)
         if f and f['revision']==value.get('revision') and f['meta'].get('sha256')==value.get('digest'):
-            return {**base,'ownerOnly':True,'artifactId':f['id'],'artifactAvailable':True}
+            return {**base,'ownerOnly':True,'artifactId':f['id'],'artifactAvailable':True,'revision':f['revision'],'digest':value['digest'],'size':value.get('size')}
         return {**base,'contentUnavailable':True}
     if tool in ('course.my_grades','course.sync','course.download','telegram.prepare_send','telegram.send'):
         return {**base,'ownerOnly':True}
@@ -394,6 +411,19 @@ def run_request(db,folder,q,agent=False,internal=False):
         if agent or internal!=(a!='vision.image.preview'):stop('permission_denied')
         from core.application import runtime_vision as v
         return v.preview(db,q) if a=='vision.image.preview' else v.selected(db,q,a=='vision.image.read')
+    if a in ('office.file.inspect','office.file.status','office.file.share','office.file.previewEdit'):
+        if agent or internal:stop('permission_denied')
+        from core.application import runtime_office_edit as office
+        if a=='office.file.inspect':return office.inspect(db,q,owner=True)
+        if a=='office.file.share':return office.share(db,q)
+        if a=='office.file.status':
+            f,_=office.metadata(db,q)
+            return {'readAvailable':office.permitted_read(db,f,q['digest']),'private':f['private'],'revision':f['revision'],'digest':q['digest']}
+        p=q.get('proposalId')
+        r=db.execute("SELECT tool,args,status FROM rt_proposal WHERE id=?",(txt(p,160,True),)).fetchone()
+        if not r or r[0]!='office.edit' or r[2]!='pending':stop('office_proposal_unavailable')
+        f,fmt,candidate,count=office.preview(db,json.loads(r[1]))
+        return {'artifactId':f['id'],'title':f['title'],'revision':f['revision'],'baseDigest':f['meta'].get('sha256',f['meta'].get('hash')),'candidateDigest':hashlib.sha256(candidate).hexdigest(),'format':fmt,'changes':count,'private':f['private'],'reviewRequired':True}
     if a in ('study.series.list','study.series.configure','recording.suggestions.preview','recording.suggestions.accept','notifications.list','notifications.read'):
         if agent or internal:stop('permission_denied')
         from core.application import runtime_study_series as ss, runtime_suggestions as sug

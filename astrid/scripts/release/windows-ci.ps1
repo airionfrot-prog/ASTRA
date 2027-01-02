@@ -1,0 +1,80 @@
+# GitHub standard Windows runner only, disposable test profile. Never runs on an owner PC.
+param([Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$SourceCommit)
+$ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REPOSITORY -ne 'airionfrot-prog/ASTRA') { throw 'CI runner only' }
+function CheckExit([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step failed: $LASTEXITCODE" } }
+function CheckHash($file,$hash) { if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Official download digest mismatch' } }
+$root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$repo=(Resolve-Path (Join-Path $root '..')).Path
+if ((& git -C $repo rev-parse HEAD).Trim() -ne $SourceCommit) { throw 'Unexpected source SHA' }
+$work=Join-Path $env:RUNNER_TEMP "astrid-release-$SourceCommit";if(Test-Path $work){throw 'CI scratch already exists'};New-Item -ItemType Directory $work | Out-Null
+$inputs=Join-Path $work 'inputs';$wheelhouse=Join-Path $inputs 'wheelhouse';$builder=Join-Path $work 'builder';$payload=Join-Path $work 'payload';$out=Join-Path $env:GITHUB_WORKSPACE 'build-artifacts';foreach($d in @($inputs,$wheelhouse,$builder,$out)){New-Item -ItemType Directory $d | Out-Null}
+$env:PIP_DISABLE_PIP_VERSION_CHECK='1';$env:PIP_CONFIG_FILE='NUL';$env:PIP_INDEX_URL='https://pypi.org/simple';$env:PIP_EXTRA_INDEX_URL='';$env:PIP_NO_CACHE_DIR='1';$env:PYTHONDONTWRITEBYTECODE='1'
+# Build host Python does not ship. Prepare pinned builder wheels from public PyPI.
+& python -m pip download --only-binary=:all: --no-deps --dest $builder -r (Join-Path $root 'scripts/release/requirements-builder.txt');CheckExit 'builder wheels'
+# Check wheel bytes with stdlib metadata before installing the pinned builder.
+& python (Join-Path $root 'scripts/release/ci_inputs.py') --inputs $builder --builder-only;CheckExit 'builder wheel digest'
+& python -m pip install --no-index --no-deps --only-binary=:all: --find-links $builder -r (Join-Path $root 'scripts/release/requirements-builder.txt');CheckExit 'builder pinned install'
+# Python 3.12.10 is the last official binary installer, but it lacks subsequent
+# security fixes. Build official 3.12.16 source (PSF), then upstream embed layout.
+$pyVersion='3.12.16';$sourceArchive=Join-Path $work "Python-$pyVersion.tgz"
+Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/$pyVersion/Python-$pyVersion.tgz" -OutFile $sourceArchive
+$pySourceSha='710c3e75dac8b2f258d9cd0f76e5c4c2e9175fac9e249c98901552f7cf33b7dd';CheckHash $sourceArchive $pySourceSha
+& tar.exe -xzf $sourceArchive -C $work;CheckExit 'CPython source extraction'
+$cp=Join-Path $work "Python-$pyVersion";$build=Join-Path $cp 'PCbuild/amd64';$env:PYTHON=(Get-Command python.exe).Source
+Push-Location $cp
+try { & (Join-Path $cp 'PCbuild/build.bat') -e -p x64 -c Release --no-tkinter;CheckExit 'CPython source build' } finally { Pop-Location }
+$embedded=Join-Path $inputs "python-$pyVersion-embed-amd64.zip";$py=Join-Path $build 'python.exe'
+& $py -c "import sys,sqlite3,ssl;assert sys.version.split()[0]=='$pyVersion';sqlite3.connect(':memory:').execute('create virtual table v using fts5(x)');print(ssl.OPENSSL_VERSION)";CheckExit 'CPython runtime FTS/SSL smoke'
+& $py (Join-Path $cp 'PC/layout') -s $cp -b $build --preset-embed --zip $embedded;CheckExit 'CPython embedded layout'
+& python -m pip download --only-binary=:all: --dest $wheelhouse -r (Join-Path $root 'requirements.lock') -r (Join-Path $root 'requirements-office.txt');CheckExit 'Windows wheelhouse'
+# Production UI is embedded by Tauri; the source-controlled local GenOffice
+# browser assets are built by npm's exact prebuild (no EE vendor payload).
+Push-Location (Join-Path $root 'apps/desktop')
+try {
+ & npm ci --no-audit --no-fund;CheckExit 'npm ci'
+ & npm run build;CheckExit 'production UI'
+ & cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target-dir (Join-Path $work 'cargo-target');CheckExit 'Rust native build'
+ & cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml | Set-Content (Join-Path $work 'cargo-metadata.json') -Encoding utf8;CheckExit 'Rust dependency metadata'
+ & python (Join-Path $root 'scripts/release/ci_notices.py') --desktop (Get-Location).Path --cargo-metadata (Join-Path $work 'cargo-metadata.json') --wheelhouse $wheelhouse --output (Join-Path $inputs 'THIRD-PARTY-NOTICES.txt');CheckExit 'dependency license receipts'
+ Copy-Item (Join-Path $work 'cargo-target/release/astrid.exe') (Join-Path $inputs 'astrid.exe')
+} finally { Pop-Location }
+& python (Join-Path $root 'scripts/release/ci_inputs.py') --inputs $inputs --commit $SourceCommit --python-version $pyVersion;CheckExit 'reviewed exact input manifest'
+$release=Join-Path $root 'scripts/release/release.py';$stageRaw=& python $release stage --inputs $inputs --output $payload --confirm-stage;CheckExit 'verified Windows stage';$stage=($stageRaw|Select-Object -Last 1|ConvertFrom-Json);if(-not $stage.staged){throw 'No staged payload'};$mh=$stage.manifestSha256
+& python $release verify --payload $payload --manifest-sha256 $mh;CheckExit 'payload verify'
+& python $release zip --payload $payload --manifest-sha256 $mh --output (Join-Path $out 'ASTRID-Windows-x64-portable.zip');CheckExit 'portable archive'
+# Only official Inno Setup 6 compiler. Use preinstalled signed runner copy, or
+# exact signed 6.7.3 installer in this disposable runner, never on a user PC.
+$iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+if(-not(Test-Path $iscc)){
+ $inno=Join-Path $work 'innosetup-6.7.3.exe';Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $inno
+ CheckHash $inno '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+ $sig=Get-AuthenticodeSignature $inno;if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.|Martijn Laan'){throw 'Inno installer signature not approved'}
+ $innoDir=Join-Path $work 'Inno';$p=Start-Process $inno -ArgumentList @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$innoDir`"") -PassThru -Wait
+ if($p.ExitCode -ne 0){throw 'Inno setup on CI failed'};$iscc=Join-Path $innoDir 'ISCC.exe'
+}
+$sig=Get-AuthenticodeSignature $iscc;if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.|Martijn Laan'){throw 'Compiler Authenticode not approved'}
+$compilerHash=(Get-FileHash $iscc -Algorithm SHA256).Hash.ToLowerInvariant();$compilerVersion=(Get-Item $iscc).VersionInfo.FileVersion
+$instOutput=Join-Path $work 'installer';$installerRaw=& python $release installer --payload $payload --manifest-sha256 $mh --output $instOutput --compiler $iscc --compiler-sha256 $compilerHash --confirm-compile;CheckExit 'real installer compile'
+$installerRaw|Write-Host;$setup=Get-ChildItem $instOutput -Filter '*-unsigned-setup.exe'|Select-Object -First 1;if(-not $setup){throw 'No EXE generated'};$outExe=Join-Path $out 'ASTRID-Windows-x64-unsigned-setup.exe';Copy-Item $setup.FullName $outExe
+# Install only in a fresh temporary CI directory; no existing profiles.
+$install=Join-Path $work 'fresh-install';$smokeProfile=Join-Path $work 'fresh-profile';$installLog=Join-Path $work 'install.log'
+$p=Start-Process $outExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$installLog`"") -Wait -PassThru
+if($p.ExitCode -ne 0){throw 'Installer returned nonzero: '+$p.ExitCode}
+$manifest=Get-Content (Join-Path $install 'ASTRID_RELEASE.json') -Raw|ConvertFrom-Json
+CheckHash (Join-Path $install 'ASTRID_RELEASE.json') $mh
+foreach($row in $manifest.files){CheckHash (Join-Path $install ($row.path.Replace('/','\'))) $row.sha256}
+$env:ASTRID_DATA_DIR=$smokeProfile;$env:ASTRID_OFFICE_WEB_ENABLE='0';$env:ASTRID_REVIEW='0'
+Push-Location (Join-Path $install 'app')
+try {
+ $coreResult='{"action":"day","date":""}' | & (Join-Path $install 'runtime/python.exe') -B -I -m core.api.desktop
+ CheckExit 'installed embedded core';if(-not ($coreResult|Select-Object -Last 1|ConvertFrom-Json).date){throw 'Installed profile smoke invalid'}
+} finally { Pop-Location }
+# Actual native executable boot, not a certificate of interactive GUI acceptance.
+$proc=Start-Process (Join-Path $install 'ASTRID.exe') -PassThru -WorkingDirectory $install -RedirectStandardError (Join-Path $work 'native-stderr.txt') -RedirectStandardOutput (Join-Path $work 'native-stdout.txt')
+$nativeAlive=$false;try { Start-Sleep -Seconds 12;$proc.Refresh();$nativeAlive=-not $proc.HasExited;if(-not $nativeAlive){throw 'Native executable exited during boot'} } finally { if(-not $proc.HasExited){$null=$proc.CloseMainWindow();if(-not $proc.WaitForExit(5000)){Stop-Process -Id $proc.Id -Force}} }
+$qa=[ordered]@{sourceCommit=$SourceCommit;platform='windows-x64';compiled=true;signed=false;installerRan=true;installedHashesVerified=true;installedCoreFreshProfile=true;nativeProcessSurvived12Seconds=$nativeAlive;nativeInteractiveGuiAccepted=false;onlyOfficeServiceBundled=false;remoteAccountAcceptance=false;pythonVersion=$pyVersion;pythonSourceSha256=$pySourceSha;compilerVersion=$compilerVersion;compilerSha256=$compilerHash;manifestSha256=$mh}
+$qa|ConvertTo-Json -Depth 6|Set-Content (Join-Path $out 'WINDOWS-CI-QA.json') -Encoding utf8
+Copy-Item (Join-Path $payload 'ASTRID_RELEASE.json') $out;Copy-Item (Join-Path $inputs 'reviewed-inputs.json') $out;Copy-Item (Join-Path $inputs 'THIRD-PARTY-NOTICES.txt') $out
+Get-ChildItem $out -File|Sort-Object Name|ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }|Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+Write-Host 'Installer+portable real native Windows smoke complete. Unsigned CI test build; not owner-machine acceptance.'
