@@ -22,7 +22,7 @@ TOOLS={
  'plotter.start':('critical',['id'],'physical-plotter'), 'course.import':('prepare',['courseId','materials'],'local'),
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
-READS={'privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
+READS={'task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
 WRITES={'privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
@@ -30,7 +30,7 @@ def route_catalog(db=None):
     from core.application.runtime_connectors import status as connector_status
     from core.application.runtime_contracts import schema
     from core.application.runtime_voice import ready as tts_ready
-    live=connector_status()
+    live=connector_status(db)
     from core.application.runtime_media import tiny_ready
     def available(k,v):return v[2] in ('local','workspace','calendar') or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready()
     return {'version':1,'items':[{'name':k,'permission':v[0],'inputSchema':schema(k,v[1])[0],'outputSchema':schema(k,v[1])[1],'adapter':v[2],'available':available(k,v) and not denied(db,k,v[0]),'permissionDenied':denied(db,k,v[0]),'error':'permission_denied' if denied(db,k,v[0]) else None if available(k,v) else 'adapter_required'} for k,v in TOOLS.items()], 'entityKinds':list(KINDS.values()),'memoryKinds':sorted(MEMORIES),'runStates':sorted(RUNSTATES)}
@@ -119,10 +119,10 @@ def perform(db,folder,tool,a):
         return course_download(db,a)
     if tool=='course.my_grades':
         from core.application.runtime_connectors import my_grades
-        return my_grades(a)
+        return my_grades(a,db=db)
     if tool=='course.sync':
         from core.application.runtime_connectors import moodle
-        return moodle(a)
+        return moodle(a,db=db)
     if adapter not in ('local','workspace','calendar'):stop('adapter_required:'+adapter)
     if tool=='memory.search':
         from core.application.runtime_models import hybrid
@@ -278,7 +278,7 @@ def system(db,folder):
     from core.application.runtime_resources import status as slot_status
     usage=shutil.disk_usage(folder)
     from core.application.runtime_connectors import status as connector_status
-    return {'connectors':connector_status(),'schema':db.execute('PRAGMA user_version').fetchone()[0],'platform':platform.system(),'disk':{'free':usage.free,'total':usage.total},'memory':{'availableBytes':avail,'totalBytes':total},'cpuPercent':cpu,'gpuTelemetry':telemetry(),'activeLocalInference':slot_status(folder),'models':routes(db),'runs':dict(db.execute('SELECT state,count(*) FROM rt_run GROUP BY state')),'entities':db.execute('SELECT count(*) FROM rt_entity WHERE NOT deleted').fetchone()[0],'offlineCapable':True,'externalActionsEnabled':any(connector_status().values())}
+    return {'connectors':connector_status(db),'schema':db.execute('PRAGMA user_version').fetchone()[0],'platform':platform.system(),'disk':{'free':usage.free,'total':usage.total},'memory':{'availableBytes':avail,'totalBytes':total},'cpuPercent':cpu,'gpuTelemetry':telemetry(),'activeLocalInference':slot_status(folder),'models':routes(db),'runs':dict(db.execute('SELECT state,count(*) FROM rt_run GROUP BY state')),'entities':db.execute('SELECT count(*) FROM rt_entity WHERE NOT deleted').fetchone()[0],'offlineCapable':True,'externalActionsEnabled':any(connector_status(db).values())}
 def model_result(db,run):
     """Only still-visible observations from local source revisions, not arbitrary receipts."""
     from core.application.runtime_entities import sensitive
@@ -378,6 +378,9 @@ def run_request(db,folder,q,agent=False,internal=False):
             db.execute('INSERT OR IGNORE INTO rt_link SELECT ?,b,kind FROM rt_link WHERE a=? AND b<>?',(j,i,j));db.execute('INSERT OR IGNORE INTO rt_link SELECT a,?,kind FROM rt_link WHERE b=? AND a<>?',(j,i,j))
         from core.application.runtime_entities import seal_descendants
         if a=='entity.delete':seal_descendants(db,i)
+        if d['kind']=='Conversation':
+            from core.application.runtime_conversation import revoke
+            revoke(db,i,all_turns=True)
         db.execute('UPDATE rt_entity SET deleted=1,revision=revision+1,updated=? WHERE id=?',(now(),i));db.execute('DELETE FROM rt_vec WHERE id=?',(i,));event(db,'entity.deleted',i);return {'id':i,'deleted':True,'revision':d['revision']+1}
     if a=='memory.search':
         from core.application.runtime_models import hybrid
@@ -398,8 +401,15 @@ def run_request(db,folder,q,agent=False,internal=False):
     if a=='proposal.prepare':return {'id':proposal(db,q.get('tool'),q.get('args',{}),q.get('reason'),q.get('source'))}
     if a=='proposal.resolve':return resolve(db,q)
     if a=='proposal.list':return {'items':[showproposal(r) for r in db.execute('SELECT * FROM rt_proposal ORDER BY created DESC LIMIT ?',(integer(q.get('limit',50),1,100),))]}
+    if a=='task.series.preview':
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_rrule import preview
+        return preview(db,q)
     if a=='task.series.materialize':
-        from core.application.runtime_flows import materialize
+        if 'occurrences' in q:
+            from core.application.runtime_rrule import materialize
+        else:
+            from core.application.runtime_flows import materialize
         return materialize(db,q)
     if a.startswith('recording.'):return recording(db,q)
     if a=='person.resolve':
@@ -423,6 +433,18 @@ def handle(db,folder,q,agent=False,internal=False):
     The scheduler is the only path to adapters that can commit independently.
     """
     q=obj(q,196608)
+    if isinstance(q.get('action'),str) and q['action'].startswith('voice.'):
+        from core.application.runtime_conversation import owner,worker
+        if agent or internal != q['action'].startswith('voice.worker.'):stop('permission_denied')
+        # No model routes or arbitrary RPC are exposed to the companion.
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            return worker(db,q) if internal else owner(db,q)
+    if q.get('action') in ('credentials.status','credentials.set','credentials.remove','credentials.useEnvironment'):
+        # No write receipt, request digest or stored plaintext arguments.
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_credentials import owner
+        with db:return owner(db,q)
     if q.get('action') in ('profile.export.begin','profile.export.stat','profile.export.get','profile.export.drop'):
         if agent or internal:stop('permission_denied')
         from core.application.runtime_export import begin,query

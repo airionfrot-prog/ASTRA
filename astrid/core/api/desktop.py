@@ -27,6 +27,12 @@ def dispatch(db, folder, request):
         from core.application.library import asset
         if request.get('action') not in ('stat','get','put','finish'):raise ValueError('action')
         return asset(db,request)
+    if isinstance(request,dict) and request.get('op')=='project':
+        from core.application.project_console import handle as project_handle
+        return project_handle(folder,request)
+    if isinstance(request,dict) and request.get('op')=='telegram':
+        from core.application.telegram_personal import handle as td_handle
+        return td_handle(db,folder,request)
     if isinstance(request,dict) and request.get('op')=='runtime':
         from core.application.runtime import handle as runtime_handle
         return runtime_handle(db,folder,request)

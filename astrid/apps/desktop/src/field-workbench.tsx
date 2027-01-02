@@ -27,6 +27,12 @@ import '../../../packages/field-notebook/grade-rules.js'
 import '../../../packages/field-notebook/transcript-outline.js'
 import '../../../packages/field-notebook/profile-controls.js'
 import '../../../packages/field-notebook/script-sandbox.js'
+import '../../../packages/field-notebook/owner-console.js'
+import '../../../packages/field-notebook/telegram-personal.js'
+import '../../../packages/field-notebook/voice-session.js'
+import '../../../packages/field-notebook/keychain-rules.js'
+import '../../../packages/field-notebook/rrule-panel.js'
+import '../../../packages/field-notebook/orbit-deck.js'
 import './pdf-field'
 import {calendarRpc,todayIn,addDays,MOSCOW,type CalendarRange} from './calendar-api'
 (globalThis as any).AstridField.ensureGuest=()=>import('../../../packages/field-notebook/vendor/isolated-engine.js');
@@ -35,7 +41,7 @@ export function FieldWorkbench({profile,screen='Запись'}:{profile:string,s
  useEffect(()=>{const root=mount.current;if(!root)return
  const field=document.createElement('astrid-field') as HTMLElement & {profile:string;binaryRpc:(action:string,fields:Record<string,unknown>)=>Promise<unknown>;rpc:(action:string,fields:Record<string,unknown>)=>Promise<unknown>;events:unknown[];paint:()=>Promise<void>};(field as any).calendarRpc=calendarRpc;field.profile=profile;field.setAttribute('screen',screen)
  field.binaryRpc=async(action,fields)=>{const x=await invoke<any>('calendar',{request:{op:'asset',action,...fields}});if(x?.error)throw Error(x.detail||x.error);return x};
- field.rpc=async(action,fields={})=>{const x=await invoke<any>('calendar',{request:{op:'runtime',action,...fields}});if(!x||x.error||x.ok===false)throw Error(x?.detail||x?.error||'Локальное ядро недоступно');return x.value??x};root.append(field)
+ (field as any).ownerRpc=async(op:string,action:string,fields:Record<string,unknown>={})=>{const x=await invoke<any>('calendar',{request:{op,action,...fields}});if(!x||x.error||x.ok===false)throw Error(x?.detail||x?.error||'Локальный инструмент недоступен');return x.value??x};field.rpc=async(action,fields={})=>{const x=await invoke<any>('calendar',{request:{op:'runtime',action,...fields}});if(!x||x.error||x.ok===false)throw Error(x?.detail||x?.error||'Локальное ядро недоступно');return x.value??x};root.append(field)
  const today=todayIn(MOSCOW);let mounted=true;calendarRpc<CalendarRange>('range',{start:today,end:addDays(today,1),timezone:MOSCOW}).then(r=>{if(mounted){field.events=r.events;if(r.events.length&&!field.shadowRoot?.activeElement)void field.paint()}}).catch(()=>{})
  return()=>{mounted=false;field.remove()}},[profile,screen]);return <div ref={mount} className="astrid-field-wrapper"/>
 }

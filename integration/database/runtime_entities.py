@@ -68,7 +68,11 @@ def seal_descendants(db,parent):
     for (i,) in rows:
         db.execute('UPDATE rt_entity SET private=1,revision=revision+1,updated=? WHERE id=?',(now(),i))
         db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
-        d=native(db,i,True);db.execute('INSERT INTO rt_version VALUES(?,?,?)',(i,d['revision'],enc(d)))
+        d=native(db,i,True)
+        if d['kind']=='Conversation':
+            from core.application.runtime_conversation import revoke
+            revoke(db,i,all_turns=True)
+        db.execute('INSERT INTO rt_version VALUES(?,?,?)',(i,d['revision'],enc(d)))
     return len(rows)
 def update_privacy_index(db):
     # v12 development profiles may predate the inheritance rule. This is a
@@ -113,6 +117,9 @@ def save(db,e):
         db.execute('INSERT INTO rt_entity(id,kind,title,body,meta,private,revision,digest,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',(i,k,title,body,enc(m),private,revision,digest,time,time))
     from core.application.runtime_exclusion import excluded
     if private or excluded(db,m):
+        if k=='Conversation':
+            from core.application.runtime_conversation import revoke
+            revoke(db,i,all_turns=True)
         seal_descendants(db,i);db.execute('DELETE FROM rt_fts WHERE id=?',(i,));db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
     out=native(db,i,True);db.execute('INSERT INTO rt_version VALUES(?,?,?)',(i,revision,enc(out)));event(db,{'Event':'calendar.event.changed','File':'file.updated','Task':'task.completed' if m.get('status')=='done' else ('task.created' if not old else 'task.updated'),'Note':'note.generated'}.get(k,'entity.saved'),i,{'revision':revision})
     return out

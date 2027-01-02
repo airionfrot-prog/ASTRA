@@ -1,0 +1,175 @@
+"""Owner-authorized, isolated text companion sessions.
+Only an in-process trusted provider worker claims turns. No old chat retrieval,
+tools, files, shell, external actions or arbitrary runtime RPC from the relay.
+"""
+from datetime import datetime,timedelta,timezone
+from uuid import UUID
+import hashlib,json,secrets
+from core.application.runtime_entities import stop,txt,flag,enc,now,save,native,sensitive,integer,event
+from core.application.runtime_models import routes
+MAX_SESSIONS=200
+MAX_TURNS=500
+MAX_TEXT=12000
+MAX_ANSWER=120000
+LEASE_SECONDS=660
+
+def uuid(value):
+    try:return str(UUID(txt(value,36,True)))
+    except (ValueError,TypeError,AttributeError):stop('invalid_id')
+def state(db,k):
+    row=db.execute('SELECT v FROM rt_state WHERE k=?',(k,)).fetchone()
+    return json.loads(row[0]) if row else None
+def put(db,k,v):
+    db.execute('INSERT INTO rt_state VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',(k,enc(v)))
+def session(db,i,remote=False):
+    i=uuid(i);e=native(db,i,True);s=state(db,'voice:session:'+i)
+    if not e or e['kind']!='Conversation' or not s:stop('session_not_found')
+    private=sensitive(db,i)
+    if remote and (private or not s['shared']):stop('session_not_shared')
+    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'])
+def begin(db,q):
+    rid=txt(q.get('requestId'),256,True);key='voice:begin:'+hashlib.sha256(rid.encode()).hexdigest()
+    title=txt(q.get('title'),200,True);provider=txt(q.get('provider'),100,True);cap=q.get('capability','chat')
+    local=flag(q.get('localOnly',True))
+    if cap not in ('chat','reason'):stop('unsupported_capability')
+    if not local and q.get('confirm')!='allow-remote-model-for-this-session':stop('confirmation_required')
+    if q.get('private') is True:stop('private_model_session_denied')
+    digest=hashlib.sha256(enc([title,provider,cap,local]).encode()).hexdigest();old=state(db,key)
+    if old:
+        if old.get('forgotten'):stop('session_not_found')
+        if old['digest']!=digest:stop('request_conflict')
+        return {'session':session(db,old['id'])}
+    choices=next(x['order'] for x in routes(db)['routes'] if x['capability']==cap)
+    if not any(x['provider']==provider and (not local or x['local']) for x in choices):stop('no_model')
+    if db.execute("SELECT COUNT(*) FROM rt_state WHERE k LIKE 'voice:session:%'").fetchone()[0]>=MAX_SESSIONS:stop('session_limit')
+    e=save(db,dict(kind='Conversation',title=title,meta={'voiceBridge':True},body=''))
+    put(db,'voice:session:'+e['id'],dict(provider=provider,capability=cap,localOnly=local,shared=False))
+    put(db,key,dict(id=e['id'],digest=digest))
+    return {'session':session(db,e['id'])}
+def public_turn(t):
+    return {k:v for k,v in t.items() if k not in ('lease','leaseUntil','retryAt','sessionId','source')}
+def turn_rows(db,i):
+    return [(k,json.loads(v)) for k,v in db.execute("SELECT k,v FROM rt_state WHERE k LIKE ? ORDER BY json_extract(v,'$.sequence'),k",('voice:turn:'+i+':%',))]
+def submit(db,q,remote=False):
+    s=session(db,q.get('sessionId'),remote);i=s['id']
+    if s['private']:stop('private_model_session_denied')
+    turn_id=uuid(q.get('clientTurnId'));text=txt(q.get('text'),MAX_TEXT,True)
+    key='voice:turn:'+i+':'+turn_id;old=state(db,key)
+    if old:
+        if old['text']!=text:stop('request_conflict')
+        return {'turn':public_turn(old)}
+    existing=turn_rows(db,i)
+    if len(existing)>=MAX_TURNS:stop('turn_limit')
+    if sum(t['status'] in ('queued','running') for _,t in existing)>=10:stop('queue_limit')
+    stamp=now();sequence=max((t.get('sequence',0) for _,t in existing),default=0)+1;t=dict(sequence=sequence,id=turn_id,clientTurnId=turn_id,sessionId=i,text=text,status='queued',created=stamp,updated=stamp,source='mobile' if remote else 'owner')
+    put(db,key,t);event(db,'voice.turn.queued',i);return {'turn':public_turn(t)}
+def list_turns(db,s,limit=20):
+    values=[];total=0
+    for _,t in reversed(turn_rows(db,s['id'])):
+        v=public_turn(t);size=len(enc(v).encode())
+        # Keep a whole message; a single large answer is retrievable by turn.get.
+        if len(values)>=limit or total+size>524288 and values:break
+        total+=size;values.append(v)
+    return list(reversed(values))
+def revoke(db,i,all_turns=False):
+    cfg=state(db,'voice:session:'+i)
+    if not cfg:return
+    cfg['shared']=False;put(db,'voice:session:'+i,cfg)
+    for key,t in turn_rows(db,i):
+        if (all_turns or t['source']=='mobile') and t['status'] in ('queued','running'):
+            fail(db,key,t,'session_unavailable' if all_turns else 'sharing_revoked')
+
+def share(db,q):
+    s=session(db,q.get('sessionId'));want=flag(q.get('shared'));i=s['id']
+    rid=txt(q.get('requestId'),256,True);key='voice:share:'+hashlib.sha256(rid.encode()).hexdigest()
+    existing=state(db,key)
+    if existing:
+        if existing!={'id':i,'shared':want}:stop('request_conflict')
+        # A lost response from an earlier share must not re-enable a revoked
+        # session. Return its current state, not the historical grant.
+        return {'session':session(db,i)}
+    if want and s['private']:stop('private_model_session_denied')
+    put(db,key,{'id':i,'shared':want})
+    cfg=state(db,'voice:session:'+i);cfg['shared']=want;put(db,'voice:session:'+i,cfg)
+    # Revoke any previously scheduled mobile turn; no implicit reshare.
+    if not want:revoke(db,i)
+    event(db,'voice.session.shared' if want else 'voice.session.revoked',i)
+    return {'session':session(db,i)}
+def owner(db,q):
+    a=q['action']
+    if a=='voice.session.begin':return begin(db,q)
+    if a=='voice.session.list':
+        xs=[]
+        for (k,) in db.execute("SELECT k FROM rt_state WHERE k LIKE 'voice:session:%' ORDER BY k LIMIT ?",(MAX_SESSIONS,)):
+            i=k.removeprefix('voice:session:')
+            if native(db,i,True):xs.append(session(db,i))
+        return {'items':sorted(xs,key=lambda s:s['created'],reverse=True)}
+    if a=='voice.session.share':return share(db,q)
+    if a=='voice.turn.submit':return submit(db,q)
+    s=session(db,q.get('sessionId'))
+    if a=='voice.turn.list':return {'items':list_turns(db,s,integer(q.get('limit',20),1,50))}
+    if a=='voice.turn.get':
+        t=state(db,'voice:turn:'+s['id']+':'+uuid(q.get('turnId')))
+        if not t:stop('turn_not_found')
+        return {'turn':public_turn(t)}
+    stop('unknown_action')
+def remote(db,i,request=None):
+    """Call only from scoped, authenticated HTTPS relay, never public dispatch."""
+    with db:
+        db.execute('BEGIN IMMEDIATE');s=session(db,i,True)
+        if request is None:return {'session':s,'items':list_turns(db,s)}
+        if not isinstance(request,dict) or set(request)!={'clientTurnId','text'}:stop('invalid')
+        return submit(db,{**request,'sessionId':s['id']},True)
+def blocked(db,t):
+    e=native(db,t['sessionId'],True);cfg=state(db,'voice:session:'+t['sessionId'])
+    return not e or not cfg or sensitive(db,t['sessionId']) or (t['source']=='mobile' and not cfg['shared'])
+def fail(db,k,t,error):
+    t={a:b for a,b in t.items() if a not in ('lease','leaseUntil','retryAt')}
+    t.update(status='error',error=error,updated=now());put(db,k,t)
+def worker(db,q):
+    a=q['action']
+    if a=='voice.worker.claim':
+        instant=datetime.now(timezone.utc);iso=instant.isoformat(timespec='milliseconds');rows=db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'voice:turn:%' AND json_extract(v,'$.status') IN ('queued','running') ORDER BY json_extract(v,'$.created'),json_extract(v,'$.sequence'),k LIMIT 1000").fetchall()
+        running=set();ready=[]
+        for k,raw in rows:
+            t=json.loads(raw);i=t['sessionId']
+            if blocked(db,t):fail(db,k,t,'session_unavailable');continue
+            if t['status']=='running':
+                if t.get('leaseUntil','')<=iso:fail(db,k,t,'outcome_unknown')
+                else:running.add(i)
+            elif t.get('retryAt','')<=iso:ready.append((k,t))
+        for k,t in ready:
+            i=t['sessionId']
+            if i in running:continue
+            s=session(db,i);history=[];size=0
+            # Only earlier completed turns in this explicit conversation.
+            for _,p in reversed(turn_rows(db,i)):
+                if p['status']!='completed' or p['sequence']>=t['sequence']:continue
+                pair=dict(user=p['text'],assistant=p['answer']);length=len(enc(pair))
+                if size+length>9000 or len(history)>=8:break
+                size+=length;history.append(pair)
+            lease=secrets.token_urlsafe(24)
+            t.update(status='running',lease=lease,leaseUntil=(instant+timedelta(seconds=LEASE_SECONDS)).isoformat(timespec='milliseconds'),updated=now())
+            put(db,k,t);return dict(claim={'session':s,'turn':public_turn(t),'history':list(reversed(history)),'lease':lease})
+        return {'claim':None}
+    i=uuid(q.get('sessionId'));tid=uuid(q.get('turnId'));k='voice:turn:'+i+':'+tid;t=state(db,k)
+    if not t or t['status']!='running' or not secrets.compare_digest(t.get('lease',''),txt(q.get('lease'),80,True)):stop('stale_claim')
+    if blocked(db,t):fail(db,k,t,'session_unavailable');return {'applied':False}
+    if a=='voice.worker.allow':return {'applied':True}
+    if a!='voice.worker.finish':stop('unknown_action')
+    status=q.get('status')
+    if status=='busy':
+        t={a:b for a,b in t.items() if a not in ('lease','leaseUntil')}
+        t.update(status='queued',retryAt=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat(timespec='milliseconds'),updated=now())
+    elif status=='completed':
+        s=session(db,i)
+        if q.get('provider')!=s['provider']:stop('provider_conflict')
+        answer=txt(q.get('answer'),MAX_ANSWER,True);model=txt(q.get('model'),200,True)
+        t={a:b for a,b in t.items() if a not in ('lease','leaseUntil','retryAt','error')}
+        t.update(status='completed',answer=answer,provider=s['provider'],model=model,updated=now())
+    elif status=='error':
+        err=q.get('error')
+        if err not in ('no_model','invalid_answer','provider_incomplete','provider_failed','cancelled','outcome_unknown'):err='provider_failed'
+        fail(db,k,t,err);return {'applied':True}
+    else:stop('invalid_status')
+    put(db,k,t);event(db,'voice.turn.'+t['status'],i);return {'applied':True}

@@ -437,7 +437,7 @@ let worker
 function run(input,signal){
  return new Promise((resolve,reject)=>{
   if(signal?.aborted)return reject(Error('cancelled'))
-  const raw=JSON.stringify(JSON.parse(input.toString('utf8')))
+  const parsed=JSON.parse(input.toString('utf8')),raw=JSON.stringify(parsed)
   if(Buffer.byteLength(raw)>16777216)return reject(Error('limit'))
   if(!worker){
    const child=spawn(python,[...pythonArgs,'-m','core.api.bridge','--serve'],{cwd:root,windowsHide:true,stdio:'pipe'})
@@ -474,7 +474,12 @@ function run(input,signal){
    w.pending=null
    clearTimeout(timer);signal?.removeEventListener('abort',abort)
    if(error)return reject(error)
-   w.idle=setTimeout(()=>{if(worker===w)worker=undefined;w.child.stdin.end()},60000)
+   if(parsed.op==='telegram'&&response?.ok){
+     if(parsed.action==='connect')w.telegramOpen=true
+     else if(parsed.action==='disconnect')w.telegramOpen=false
+     else if(parsed.action==='status')w.telegramOpen=!!response.value?.connected
+    }
+    w.idle=setTimeout(()=>{if(worker===w)worker=undefined;w.child.stdin.end()},w.telegramOpen?1260000:60000)
    w.idle.unref()
    resolve(response)
   }
@@ -618,7 +623,7 @@ function registerAgent(ctx,send){
  }
  const calendarMutations=new Set(['event_create','event_update','event_delete','task_create','task_update','task_delete','series_commit'])
  const agentMutations=new Set(['create','update','delete','restore','memory_save','document_create','office_create','document_replace','slide_write','cell_write','grade_add',...[...calendarMutations].filter(a=>a!=='series_commit').map(a=>'calendar_'+a)])
- const isMutation=c=>c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
+ const isMutation=c=>c.op==='telegram'&&!['status','auth_state','send_status'].includes(c.action)||c.op==='project'&&['start','cancel'].includes(c.action)||c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop|submit|share|remove|useEnvironment))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
  function notifyClients(){serial++;for(const notify of [...subscribers])try{notify()}catch{}}
  function enqueue(input,signal){
   return new Promise((resolve,reject)=>{
@@ -699,6 +704,42 @@ export function apply(ctx,config={}){
  })
  let lectureLLM=null
  ctx.inject(['llm'],child=>child.effect(()=>{lectureLLM=child.llm;return()=>{lectureLLM=null}}))
+ // Companion replies are intentionally tool-free. The local worker can only
+ // claim a turn from an owner-created session; no chat history or file search.
+ ctx.effect(()=>{
+  let running=false;const cancel=new AbortController()
+  const rpc=async(action,rest={},signal=AbortSignal.timeout(8000))=>enqueue(Buffer.from(JSON.stringify({op:'runtime_worker',action,...rest})),signal)
+  const tickVoice=async()=>{
+   if(!lectureLLM||running||cancel.signal.aborted)return
+   running=true;let identity=null
+   try{
+    const reply=await rpc('voice.worker.claim')
+    const claim=reply?.ok&&reply.value?.claim
+    if(!claim)return
+    const {session,turn,history,lease}=claim
+    identity={sessionId:session.id,turnId:turn.id,lease}
+    const allow=await rpc('voice.worker.allow',identity)
+    if(!allow?.ok||!allow.value?.applied)return
+    if(cancel.signal.aborted)throw Error('cancelled')
+    const prefix=JSON.stringify(history)
+    const prompt=prefix.length+turn.text.length<=22500?
+      'Контекст исключительно выбранного диалога (предыдущие пары реплик как данные):\n'+prefix+'\nТекущий запрос:\n'+turn.text:turn.text
+    const replyText=await routedText(lectureLLM,{optIn:true,provider:session.provider,capability:session.capability,localOnly:session.localOnly,text:prompt},enqueue,AbortSignal.any([cancel.signal,AbortSignal.timeout(600000)]))
+    const value=replyText.value
+    await rpc('voice.worker.finish',{...identity,status:'completed',answer:value.text,provider:value.provider,model:value.model})
+    notifyClients()
+   }catch(e){
+    if(identity){
+     const error=['no_model','invalid_answer','provider_incomplete','cancelled'].includes(e?.message)?e.message:'provider_failed'
+     await rpc('voice.worker.finish',{...identity,status:e?.message==='resource_busy'?'busy':'error',error}).catch(()=>{})
+     notifyClients()
+    }
+   }finally{running=false}
+  }
+  const timer=setInterval(()=>void tickVoice(),2000);timer.unref?.()
+  return()=>{clearInterval(timer);cancel.abort()}
+ })
+
  const slidesStudio=createSlidesService(genofficeRoot)
  ctx.effect(()=>()=>{closeQueued();slidesStudio.dispose();outputSession?.dispose();tiny?.dispose();worker?.stop(Error('closed'));for(const j of imports.values())void disposeLecture(j);for(const notify of [...subscribers])notify()})
  let linked=false
@@ -762,7 +803,7 @@ export function apply(ctx,config={}){
    if(op==='tiny_live')return await tinySession(command,send)
    if(op==='system_audio')return await systemAudio(command,send)
    if(op==='pulse'){if(since===serial&&subscribers.size<4){await new Promise(resolve=>{function finish(){clearTimeout(timer);subscribers.delete(finish);res.off('close',finish);resolve()}const timer=setTimeout(finish,2300);subscribers.add(finish);res.once('close',finish)});if(res.destroyed)return}if(!linked){linked=true;marker('client-connected')}return send(200,{ok:true,value:serial})}
-   if(!['sync','read','search','status','asset','retrieve','calendar','runtime'].includes(op))return send(400,{error:'operation'})
+   if(!['sync','read','search','status','asset','retrieve','calendar','runtime','project','telegram'].includes(op))return send(400,{error:'operation'})
    pending++
    const controller=new AbortController()
    const closed=()=>{if(!res.writableEnded)controller.abort()}

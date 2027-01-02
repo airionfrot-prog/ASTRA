@@ -32,7 +32,12 @@ public class Inbound extends WearableListenerService {
       r.put("recording", Capture.current != null);
       r.put("elapsed", Capture.ms());
       r.put("paused", Capture.paused);
-      if (op.equals("status")) {
+      if (op.equals("drill_deck")) {try{r.put("drillDeck",PhoneDrill.forWatch(this,db));r.put("message","Колода получена от телефона");}catch(Exception ex){r.put("drillError",true);r.put("message","Колода не разрешена");}}
+      else if(op.equals("drill_sync")){try{PhoneDrill.syncWatch(this,db,q);r.put("drillReceipt",true);r.put("message","Повторения сохранены на телефоне");}catch(Exception ex){r.put("drillError",true);r.put("message","Не удалось подтвердить повторения");}}
+      else if (op.equals("voice_status") || op.equals("voice_turn")) {
+        try { JSONObject shared=PhoneVoice.watch(q);java.util.Iterator<String> keys=shared.keys();while(keys.hasNext()){String k=keys.next();r.put(k,shared.get(k));} }
+        catch(Exception ex){r.put("message","Выбранный сеанс не подтверждён телефоном или ПК");r.put("voiceError",true);}
+      } else if (op.equals("status")) {
         r.put("message", Capture.current == null ? "Запись не идёт" : "Запись на телефоне");
       } else if (!getSharedPreferences("prefs", 0).getBoolean("watch", false))
         r.put("message", "Включите управление с часов на телефоне");

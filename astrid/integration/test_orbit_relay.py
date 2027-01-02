@@ -40,4 +40,27 @@ class RelayProtocol(TestCase):
       m=dispatch(db,self.folder,dict(op='runtime',action='entity.list',kind='Photo'))['items'];self.assertEqual(len(m),1);self.assertEqual(m[0]['meta']['timeMs'],1000)
       ref=m[0]['meta']['photoRef'];self.assertEqual(base64.b64decode(dispatch(db,self.folder,dict(op='asset',action='get',ref=ref,part=0))),pic)
     self.r.end=0;self.assertEqual(self.request('/v1/shared',None,method='GET')[0],410)
+ def test_scoped_conversation_and_revocation(self):
+    from core.application.runtime import handle
+    from core.application.runtime_conversation import remote
+    def call(db,a,**kw):return handle(db,self.folder,dict(action=a,requestId=str(uuid.uuid4()),**kw))
+    with profile(self.folder) as db:
+      call(db,'model.configure',routes={'chat':[{'id':'fixture','provider':'fixture','local':True}]})
+      a=call(db,'voice.session.begin',title='Paired session',provider='fixture')['session']
+      b=call(db,'voice.session.begin',title='Other conversation',provider='fixture')['session']
+      call(db,'voice.session.share',sessionId=a['id'],shared=True)
+      call(db,'voice.session.share',sessionId=b['id'],shared=True)
+      call(db,'voice.turn.submit',sessionId=b['id'],clientTurnId=str(uuid.uuid4()),text='OTHER SECRET FIXTURE')
+    self.r.conversation=a['id'];self.r.voice_only=True
+    v=self.request('/v1/conversation',None,method='GET');self.assertEqual(v[0],200,v)
+    self.assertEqual(json.loads(v[1])['session']['id'],a['id']);self.assertNotIn(b'OTHER SECRET',v[1])
+    q={'clientTurnId':str(uuid.uuid4()),'text':'Mobile request fixture'}
+    result=self.request('/v1/conversation/turn',json.dumps(q).encode());self.assertEqual(result[0],200,result)
+    retry=self.request('/v1/conversation/turn',json.dumps(q).encode());self.assertEqual(retry[0],200);self.assertEqual(json.loads(retry[1]),json.loads(result[1]))
+    self.assertEqual(self.request('/v1/conversation/turn',json.dumps({**q,'sessionId':b['id']}).encode())[0],400)
+    self.assertEqual(self.request('/v1/blob/'+'a'*64,b'fixture','audio/wav')[0],403)
+    self.assertEqual(self.request('/v1/conversation',None,method='GET',origin=True)[0],403)
+    with profile(self.folder) as db:call(db,'voice.session.share',sessionId=a['id'],shared=False)
+    self.assertEqual(self.request('/v1/conversation',None,method='GET')[0],403)
+    self.assertEqual(self.request('/v1/conversation/turn',json.dumps(q).encode())[0],400)
 if __name__=='__main__':main()

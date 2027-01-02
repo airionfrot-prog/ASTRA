@@ -80,6 +80,8 @@ def privacy(db,q):
         plan=json.loads(raw);plan.update(state='cancelled',error='source_forgotten',sourceView={})
         for step in plan.get('steps',[]):step['args']={};step['state']='cancelled'
         db.execute('UPDATE rt_state SET v=? WHERE k=?',(enc(plan),key))
+    db.execute("DELETE FROM rt_state WHERE k=? OR k LIKE ? OR k LIKE 'voice:share:%' AND json_extract(v,'$.id')=?",('voice:session:'+i,'voice:turn:'+i+':%',i))
+    db.execute("UPDATE rt_state SET v=? WHERE k LIKE 'voice:begin:%' AND json_extract(v,'$.id')=?",(enc({'id':i,'forgotten':True}),i))
     db.execute('DELETE FROM rt_entity WHERE id=?',(i,))
     event(db,'privacy.forgotten');return {'forgotten':True,'originalExternalFileRemoved':False}
 
@@ -111,7 +113,7 @@ def attention(db,q):
     rows=db.execute("""SELECT object_id,title,event_day FROM astrid_objects WHERE stream='organizer' AND kind='task'
         AND status='active' AND event_day>=? AND event_day<? AND coalesce(json_extract(payload,'$.private'),0)=0
         AND coalesce(json_extract(payload,'$.excluded'),0)=0 ORDER BY event_day,object_id LIMIT 151""",(lower,upper)).fetchall()
-    rows+=db.execute("""SELECT id,title,substr(coalesce(json_extract(meta,'$.due'),json_extract(meta,'$.date')),1,10) AS dt
+    rows+=db.execute("""SELECT id,title,substr(CASE WHEN json_extract(meta,'$.seriesOccurrence') IS NOT NULL THEN json_extract(meta,'$.date') ELSE coalesce(json_extract(meta,'$.due'),json_extract(meta,'$.date')) END,1,10) AS dt
         FROM rt_entity WHERE kind IN ('Task','Exam') AND deleted=0 AND private=0 AND coalesce(json_extract(meta,'$.excluded'),0)=0
         AND coalesce(json_extract(meta,'$.status'),'') NOT IN ('done','cancelled','completed','template') AND coalesce(json_extract(meta,'$.done'),0)=0
         AND dt>=? AND dt<? ORDER BY dt,id LIMIT 151""",(lower,upper)).fetchall()

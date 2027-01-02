@@ -1,0 +1,109 @@
+package org.astrid.orbit;
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.speech.*;
+import android.text.InputType;
+import android.widget.*;
+import java.util.*;
+import org.json.*;
+
+/** Native UI for exactly one owner-confirmed voice conversation. */
+final class PhoneVoice {
+ final Phone p; VoiceLink link;static volatile VoiceLink watchLink=null;
+ boolean busy=false,listening=false,approval=false,offline=false,error=false;
+ String message="Сеанс не выбран";JSONArray items=new JSONArray();SpeechRecognizer recognizer;
+ Handler handler=new Handler(Looper.getMainLooper());
+ final Runnable poll=new Runnable(){public void run(){if(!p.isDestroyed()&&Phone.front&&"ASTRID".equals(p.tab)&&link!=null&&!busy&&hasPending())fetch(false);handler.postDelayed(this,4500);}};
+ PhoneVoice(Phone phone){p=phone;}
+ boolean hasPending(){for(int i=0;i<items.length();i++){JSONObject t=items.optJSONObject(i);if(t==null)continue;String s=t.optString("status");if("queued".equals(s)||"running".equals(s))return true;}return false;}
+ void resume(){handler.removeCallbacks(poll);handler.postDelayed(poll,1200);}
+ void pause(){handler.removeCallbacks(poll);if(recognizer!=null){recognizer.destroy();recognizer=null;}listening=false;approval=false;p.updateFace();}
+ void destroy(){pause();if(watchLink==link)watchLink=null;link=null;}
+ void display(){
+  p.body.addView(p.text("OmniChat · отдельный сеанс",21));p.body.addView(p.text(message,15));
+  if(link==null){p.btn(p.body,"Сопрячь открытый на ПК OmniChat",this::pair);return;}
+  p.body.addView(p.text(link.title+" · "+link.sessionId+(link.localOnly?" · локальная модель":" · разрешена внешняя модель"),13));
+  p.btn(p.body,"Написать запрос",()->draft(""));
+  p.btn(p.body,"Диктовать локально",this::beginSpeech);
+  p.btn(p.body,"Обновить ответы",()->fetch(true));
+  p.btn(p.body,watchLink==link?"Отключить голосовой сеанс на часах":"Разрешить текущий сеанс часам",()->{
+   if(watchLink==link){watchLink=null;p.render();return;}
+   if(!p.getSharedPreferences("prefs",0).getBoolean("watch",false)){p.note("Сначала разрешите свои часы в разделе Устройство");return;}
+   new AlertDialog.Builder(p).setTitle("Открыть только этот сеанс сопряжённым часам?").setMessage(link.title+" · "+link.sessionId+"\nТокен ПК часам не передаётся.").setNegativeButton("Отмена",null).setPositiveButton("Разрешить",(d,w)->{watchLink=link;p.render();}).show();
+  });
+  p.btn(p.body,"Отключить сеанс",()->{if(watchLink==link)watchLink=null;link=null;items=new JSONArray();message="Сеанс отключён";offline=false;error=false;p.render();});
+  for(int i=0;i<items.length();i++){
+    JSONObject turn=items.optJSONObject(i);if(turn==null)continue;p.body.addView(p.text(turn.optString("text"),16));p.body.addView(p.text("Статус: "+turn.optString("status"),12));String answer=turn.optString("answer","");if(!answer.isEmpty())p.body.addView(p.text(answer,16));
+  }
+  JSONArray pending=p.db.list("VoiceDraft");
+  for(int i=0;i<pending.length();i++){JSONObject q=pending.optJSONObject(i);if(q==null||!link.sessionId.equals(q.optString("parent"))||"synced".equals(q.optString("state")))continue;
+    p.body.addView(p.text("Черновик: "+q.optString("body"),14));p.btn(p.body,"Повторить неподтверждённый запрос",(()->submit(q.optString("id"),q.optString("body"))));
+  }
+ }
+ void pair(){
+  if(busy)return;EditText url=new EditText(p),key=new EditText(p);url.setHint("https://имя-вашего-ПК:9448");url.setSingleLine(true);key.setHint("Одноразовый токен текущего сеанса");key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  LinearLayout fields=new LinearLayout(p);fields.setOrientation(1);fields.addView(url);fields.addView(key);
+  new AlertDialog.Builder(p).setTitle("Проверить выбранный HTTPS-сеанс").setView(fields).setMessage("ПК должен открыть ровно один новый OmniChat, не прошлые чаты.").setNegativeButton("Отмена",null).setPositiveButton("Проверить",(d,w)->{
+   String a=url.getText().toString().trim(),b=key.getText().toString().trim();key.getText().clear();busy=true;message="Проверяю конкретный сеанс";p.updateFace();p.render();
+   new Thread(()->{try{VoiceLink candidate=VoiceLink.inspect(a,b);p.runOnUiThread(()->{
+    if(p.isDestroyed())return;busy=false;approval=true;p.updateFace();
+    new AlertDialog.Builder(p).setTitle("Выбрать этот сеанс?").setMessage(candidate.title+"\n"+candidate.sessionId+(candidate.localOnly?"\nЛокальная модель":"\nРазрешена внешняя модель")).setNegativeButton("Отмена",(v,i)->{approval=false;message="Сеанс не выбран";p.render();}).setOnCancelListener(v->{approval=false;p.updateFace();}).setPositiveButton("Подключить",(v,i)->{approval=false;if(watchLink==link)watchLink=null;link=candidate;message="Выбран сеанс "+candidate.title;error=false;offline=false;p.render();fetch(true);}).show();
+   });}catch(Exception e){failure("Сопряжение не подтверждено");}}).start();
+  }).show();
+ }
+ void failure(String label){p.runOnUiThread(()->{if(p.isDestroyed())return;busy=false;error=true;offline=true;message=label+"; локальный черновик не удалён";p.render();});}
+ void fetch(boolean explicit){
+  VoiceLink current=link;if(current==null||busy)return;busy=true;p.updateFace();
+  new Thread(()->{try{JSONObject r=current.refresh();JSONArray list=r.getJSONArray("items");p.runOnUiThread(()->{
+   if(p.isDestroyed()||link!=current)return;busy=false;offline=false;error=false;message="Получены подтверждённые состояния сеанса";items=list;
+   JSONArray drafts=p.db.list("VoiceDraft");for(int i=0;i<list.length();i++){JSONObject t=list.optJSONObject(i);if(t==null)continue;String turnId=t.optString("id");if("completed".equals(t.optString("status"))&&!turnId.isEmpty()&&OrbitNotice.allowed(p,"agent-results")&&p.db.fresh("voice-result:"+current.sessionId+":"+turnId))OrbitNotice.post(p,"agent-results","voice-"+turnId,"Получен ответ выбранного сеанса OmniChat");for(int j=0;j<drafts.length();j++){JSONObject d=drafts.optJSONObject(j);if(d!=null&&current.sessionId.equals(d.optString("parent"))&&d.optString("id").equals(t.optString("clientTurnId"))&&d.optString("body").equals(t.optString("text")))p.db.state(d.optString("id"),"synced",0);}}
+   if("ASTRID".equals(p.tab))p.render();else p.updateFace();
+  });}catch(Exception e){failure("Нет подтверждения от выбранного ПК");}}).start();
+ }
+ void draft(String text){
+  if(link==null){p.note("Сначала сопрягите сеанс");return;}EditText input=new EditText(p);input.setText(text);input.setMaxLines(6);
+  new AlertDialog.Builder(p).setTitle("Проверить запрос · "+link.title).setView(input).setNegativeButton("Отмена",null).setPositiveButton("Передать",(d,w)->{
+   String value=input.getText().toString().trim();if(value.isEmpty()||value.length()>3500){p.note("От 1 до 3500 знаков");return;}String id=p.db.add("VoiceDraft","Запрос OmniChat",value,link.sessionId,0,null,"unsent");submit(id,value);
+  }).show();
+ }
+ void submit(String id,String value){
+  VoiceLink current=link;if(current==null||busy)return;
+  new AlertDialog.Builder(p).setTitle("Передать именно этот запрос?").setMessage(current.title+"\n"+value+(current.localOnly?"":"\nВ сеансе разрешена внешняя модель")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->{
+   if(link!=current)return;busy=true;error=false;offline=false;message="Отправляю запрос "+id;p.render();
+   new Thread(()->{try{JSONObject r=current.submit(id,value);p.runOnUiThread(()->{
+    if(p.isDestroyed()||link!=current)return;p.db.state(id,"synced",0);busy=false;message="ПК подтвердил ID запроса; статус "+r.optString("status");p.render();fetch(true);
+   });}catch(Exception e){failure("Ответ на отправку не получен; повтор использует тот же ID");}}).start();
+  }).show();
+ }
+ void beginSpeech(){
+  if(link==null||busy||Capture.current!=null){p.note("Сначала выберите сеанс и завершите запись");return;}
+  if(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(p)){p.note("Локальная диктовка Android не установлена. Введите текст вручную.");return;}
+  if(p.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){approval=true;p.updateFace();p.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},41);return;}
+  if(recognizer!=null)recognizer.destroy();
+  recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(p);recognizer.setRecognitionListener(new RecognitionListener(){
+   public void onReadyForSpeech(Bundle params){listening=true;approval=false;p.updateFace();}
+   public void onBeginningOfSpeech(){listening=true;p.updateFace();}
+   public void onRmsChanged(float v){}
+   public void onBufferReceived(byte[] bytes){}
+   public void onEndOfSpeech(){listening=false;busy=true;p.updateFace();}
+   public void onError(int code){listening=false;busy=false;error=true;p.note("Локальная диктовка прервана: "+code);p.updateFace();}
+   public void onResults(Bundle b){listening=false;busy=false;ArrayList<String> result=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);p.updateFace();if(result!=null&&!result.isEmpty())draft(result.get(0));else p.note("Текст не распознан");}
+   public void onPartialResults(Bundle b){}
+   public void onEvent(int type,Bundle b){}
+  });
+  Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU").putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+  try{recognizer.startListening(intent);}catch(RuntimeException e){p.note("Локальная диктовка недоступна");error=true;p.updateFace();}
+ }
+ void permissionResult(boolean granted){approval=false;p.updateFace();if(granted)beginSpeech();else p.note("Доступ к микрофону не предоставлен");}
+ static JSONObject watch(JSONObject q)throws Exception{
+  VoiceLink l=watchLink;if(l==null)throw new java.io.IOException("На телефоне не разрешён сеанс для часов");
+  String op=q.getString("op");JSONObject r=new JSONObject().put("sessionId",l.sessionId).put("sessionTitle",l.title);
+  if(op.equals("voice_turn")){if(!l.sessionId.equals(q.optString("sessionId")))throw new java.io.IOException("Сеанс часов изменился");JSONObject t=l.submit(q.getString("clientTurnId"),q.getString("text"));return r.put("message","ПК подтвердил запрос").put("voiceState",t.optString("status"));}
+  JSONObject state=l.refresh();JSONArray arr=state.getJSONArray("items");JSONObject latest=arr.length()==0?null:arr.optJSONObject(arr.length()-1);
+  if(latest==null)return r.put("message","Сеанс открыт; запросов нет");
+  String answer=latest.optString("answer","");return r.put("voiceState",latest.optString("status")).put("message",answer.isEmpty()?"Статус: "+latest.optString("status"):answer.substring(0,Math.min(1200,answer.length())));
+ }
+}

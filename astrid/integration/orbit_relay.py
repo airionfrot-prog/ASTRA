@@ -13,9 +13,14 @@ from core.application.runtime_entities import RuntimeProblem
 CHUNK=768*1024;MAX=128*1024*1024; TOTAL=256*1024*1024
 MIMES={'audio/mp4','audio/mpeg','audio/wav','audio/webm','image/png','image/jpeg','image/webp'}
 class Relay:
-    def __init__(self,folder,tmp,token,lifetime=1200,share=None):
+    def __init__(self,folder,tmp,token,lifetime=1200,share=None,conversation=None,voice_only=False):
         self.folder=Path(folder);self.tmp=Path(tmp);self.token=token;self.end=time.monotonic()+lifetime
         self.staged={};self.total=0;self.share=None
+        self.conversation=str(UUID(conversation)) if conversation else None;self.voice_only=voice_only
+        if voice_only and (not self.conversation or share):raise ValueError('voice-only requires one shared conversation and no file')
+        if self.conversation:
+            from core.application.runtime_conversation import session
+            with profile(self.folder) as db:session(db,self.conversation,True)
         if share:
             chosen=Path(share).resolve(strict=True)
             if not chosen.is_file():raise ValueError('invalid share file')
@@ -31,6 +36,11 @@ class Relay:
                     if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):raise ValueError('share changed')
                 except BaseException:f.unlink(missing_ok=True);raise
             self.share=f
+    def talk(self,request=None):
+        self.check_time()
+        if not self.conversation:raise ValueError('no conversation published')
+        from core.application.runtime_conversation import remote
+        with profile(self.folder) as db:return remote(db,self.conversation,request)
     def check_time(self):
         if time.monotonic()>self.end:raise ValueError('session expired')
     def put(self,digest,mime,size,stream):
@@ -115,7 +125,11 @@ def handler(relay):
             return True
         def do_GET(self):
             if not self.auth():return
-            if self.path!='/v1/shared' or not relay.share:return self.reply(404,{'error':'no_file_published'})
+            if self.path=='/v1/conversation':
+                try:return self.reply(200,relay.talk())
+                except (RuntimeProblem,ValueError):return self.reply(403,{'error':'conversation_not_shared'})
+                except (OSError,RuntimeError):return self.reply(503,{'error':'storage_unavailable'})
+            if relay.voice_only or self.path!='/v1/shared' or not relay.share:return self.reply(404,{'error':'no_file_published'})
             with relay.share.open('rb') as f:
                 self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(os.fstat(f.fileno()).st_size));self.send_header('Cache-Control','no-store');self.end_headers()
                 while b:=f.read(CHUNK):
@@ -125,6 +139,14 @@ def handler(relay):
             try:
                 if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length') or [])!=1:raise ValueError('length required')
                 n=int(self.headers['Content-Length'])
+                if self.path=='/v1/conversation/turn':
+                    if not 0<n<=60000 or self.headers.get_content_type()!='application/json':return self.reply(400,{'error':'turn_not_accepted'})
+                    try:
+                        body=json.loads(self.rfile.read(n))
+                        if not isinstance(body,dict):raise ValueError('invalid turn')
+                        return self.reply(200,relay.talk(body))
+                    except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(400,{'error':'turn_not_accepted'})
+                if relay.voice_only:return self.reply(403,{'error':'scope_denied'})
                 if self.path.startswith('/v1/blob/'):
                     relay.put(self.path.removeprefix('/v1/blob/'),self.headers.get_content_type(),n,self.rfile)
                     return self.reply(200,{'staged':True})
@@ -134,16 +156,16 @@ def handler(relay):
             except (OSError,RuntimeError):return self.reply(503,{'error':'storage_unavailable'})
     return Inbox
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',required=True,type=Path);p.add_argument('--cert',required=True);p.add_argument('--key',required=True);p.add_argument('--bind',default='127.0.0.1');p.add_argument('--port',type=int,default=9448);p.add_argument('--share',type=Path,help='One file specifically chosen by the owner for downloading by the paired phone');a=p.parse_args(argv)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',required=True,type=Path);p.add_argument('--cert',required=True);p.add_argument('--key',required=True);p.add_argument('--bind',default='127.0.0.1');p.add_argument('--port',type=int,default=9448);p.add_argument('--share',type=Path,help='One file specifically chosen by the owner for downloading by the paired phone');p.add_argument('--conversation',help='Only one explicit owner-shared voice session UUID');p.add_argument('--voice-only',action='store_true',help='Do not authorize recording uploads or file downloads');a=p.parse_args(argv)
     ip=ipaddress.ip_address(a.bind)
     if ip.version!=4 or ip.is_unspecified or not (ip.is_loopback or ip in ipaddress.ip_network('10.0.0.0/8') or ip in ipaddress.ip_network('172.16.0.0/12') or ip in ipaddress.ip_network('192.168.0.0/16') or ip in ipaddress.ip_network('100.64.0.0/10')):p.error('choose an explicit loopback, LAN or tailnet interface; not a public IP')
     if not a.profile.is_dir():p.error('existing profile directory required')
     with tempfile.TemporaryDirectory(prefix='astrid-orbit-') as tmp:
-        token=secrets.token_urlsafe(32);r=Relay(a.profile,tmp,token,share=a.share)
+        token=secrets.token_urlsafe(32);r=Relay(a.profile,tmp,token,share=a.share,conversation=a.conversation,voice_only=a.voice_only)
         context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.minimum_version=ssl.TLSVersion.TLSv1_2;context.load_cert_chain(a.cert,a.key)
         with HTTPServer((a.bind,a.port),handler(r)) as srv:
             srv.socket=context.wrap_socket(srv.socket,server_side=True);srv.timeout=1
             if not sys.stdout.isatty():p.error('print the short-lived pairing secret only in your interactive terminal')
-            print('Приём одного профиля ASTRID на 20 минут. Связанный телефон вправе загрузить записи.' + (' Доступен вручную выбранный файл.' if a.share else ' Никакие файлы ПК не выдаются.'));print('Код сопряжения:',token,flush=True)
+            print('Сеанс одного профиля ASTRID на 20 минут.'+(' Только выбранный голосовой диалог.' if a.voice_only else ' Связанный телефон вправе загрузить записи.')+(' Доступен вручную выбранный файл.' if a.share else ' Никакие файлы ПК не выдаются.')+(' Доступен только один выбранный диалог.' if a.conversation else ''));print('Код сопряжения:',token,flush=True)
             while time.monotonic()<r.end:srv.handle_request()
 if __name__=='__main__':main()

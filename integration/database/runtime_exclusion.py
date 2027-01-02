@@ -55,6 +55,8 @@ def configure(db,q):
     db.execute('INSERT INTO rt_state VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',(KEY,enc(cfg)))
     after_n,after_l=list_hidden(db)
     for i in after_n:
+        from core.application.runtime_conversation import revoke
+        revoke(db,i,all_turns=True)
         db.execute('DELETE FROM rt_fts WHERE id=?',(i,));db.execute('DELETE FROM rt_vec WHERE id=?',(i,));seal_descendants(db,i)
     for i in before_n-after_n:
         db.execute('DELETE FROM rt_fts WHERE id=?',(i,))

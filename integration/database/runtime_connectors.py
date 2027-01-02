@@ -11,15 +11,16 @@ def transmit(url,body,ctype):
         raw=response.read(4_000_001)
         if len(raw)>4_000_000:stop('response_too_large')
         return json.loads(raw)
-def status():
-    return {'telegramBot':bool(os.environ.get('ASTRID_TELEGRAM_BOT_TOKEN') and os.environ.get('ASTRID_TELEGRAM_BOT_ID')),
-        'telegramPersonal':False,'coursoriumReadOnly':bool(os.environ.get('ASTRID_MOODLE_TOKEN'))}
+def status(db=None):
+    from core.application.runtime_credentials import configured
+    return {'telegramBot':configured(db,'telegram-bot'),'telegramPersonal':False,'coursoriumReadOnly':configured(db,'moodle')}
 def telegram_intent(db,a):
     person=get(db,a.get('personId'));f=get(db,a.get('fileId'))
     if person['kind']!='Person' or f['kind'] not in ('File','FileVersion','Artifact'):stop('invalid_kind')
     chat=str(person['meta'].get('telegramChatId',''))
     if not re.fullmatch(r'-?[1-9][0-9]{0,18}',chat):stop('unverified_recipient')
-    bot=os.environ.get('ASTRID_TELEGRAM_BOT_ID','')
+    from core.application.runtime_credentials import bot_id
+    bot=bot_id(db)
     if not re.fullmatch(r'[1-9][0-9]{0,18}',bot):stop('adapter_required:telegram-bot')
     fref=txt(f['meta'].get('assetRef'),180,True)
     asset=db.execute('SELECT digest,size,ready FROM astrid_assets WHERE ref=?',(fref,)).fetchone()
@@ -30,7 +31,8 @@ def telegram_intent(db,a):
 def send_telegram(db,args,transport=None):
     expected=telegram_intent(db,args)
     if args.get('approvedIntent')!=expected:stop('approval_stale')
-    token=os.environ.get('ASTRID_TELEGRAM_BOT_TOKEN','')
+    from core.application.runtime_credentials import values
+    token=values(db,'telegram-bot').get('token','')
     if not re.fullmatch(r'[1-9][0-9]*:[A-Za-z0-9_-]+',token) or token.split(':')[0]!=expected['botId']:stop('adapter_required:telegram-bot')
     raw=b''.join(r[0] for r in db.execute('SELECT bytes FROM astrid_asset_parts WHERE ref=? ORDER BY part',(expected['assetRef'],)))
     import hashlib
@@ -54,10 +56,11 @@ def activity_dates(module):
         if type(stamp) is not int or not 1<=stamp<=253402300799 or not isinstance(label,str) or not label.strip():continue
         result.append({'label':label.strip()[:120],'atUtc':datetime.fromtimestamp(stamp,timezone.utc).isoformat()})
     return result
-def my_grades(a,transport=None):
+def my_grades(a,transport=None,db=None):
     """No user ID input and NEVER userid=0, which on Moodle can select a whole class."""
     import math
-    course=integer(a.get('courseId'),1,2147483647);token=os.getenv('ASTRID_MOODLE_TOKEN')
+    from core.application.runtime_credentials import values
+    course=integer(a.get('courseId'),1,2147483647);token=values(db,'moodle').get('token')
     if not token:stop('adapter_required:coursorium-token')
     def get_selected(function,options):
         body=urllib.parse.urlencode(dict(wstoken=token,wsfunction=function,moodlewsrestformat='json',**options)).encode()
@@ -84,8 +87,9 @@ def my_grades(a,transport=None):
                            'score':number(row.get('graderaw')),'maximum':number(row.get('grademax')),
                            'minimum':number(row.get('grademin')),'moduleId':row.get('cmid') if type(row.get('cmid')) is int else None})
     return {'courseId':course,'items':result,'truncated':truncated,'readOnly':True,'actualScope':'authenticated_student_only'}
-def moodle(args,transport=None):
-    course=integer(args.get('courseId'),1,2147483647);token=os.getenv('ASTRID_MOODLE_TOKEN')
+def moodle(args,transport=None,db=None,token=None):
+    from core.application.runtime_credentials import values
+    course=integer(args.get('courseId'),1,2147483647);token=values(db,'moodle').get('token') if token is None else token
     if not token:stop('adapter_required:coursorium-token')
     data=urllib.parse.urlencode(dict(wstoken=token,wsfunction='core_course_get_contents',moodlewsrestformat='json',courseid=course)).encode()
     try:sections=(transport or transmit)('https://study.volgmed.ru/webservice/rest/server.php',data,'application/x-www-form-urlencoded')
@@ -130,7 +134,9 @@ def download_bytes(url,token,limit):
 def course_download(db,a,metadata_transport=None,file_transport=None):
     from core.application.library import asset,PART
     from core.application.runtime_entities import save,flag
-    listing=moodle(a,transport=metadata_transport);mid=integer(a.get('moduleId'),1,2147483647)
+    from core.application.runtime_credentials import values
+    token=values(db,'moodle').get('token')
+    listing=moodle(a,transport=metadata_transport,db=db,token=token);mid=integer(a.get('moduleId'),1,2147483647)
     key=txt(a.get('fileKey'),64,True)
     if not re.fullmatch('[0-9a-f]{64}',key):stop('invalid_file_key')
     descriptor=next((x for row in listing['items'] if row['id']==mid for x in row['files'] if x['fileKey']==key),None)
@@ -138,7 +144,7 @@ def course_download(db,a,metadata_transport=None,file_transport=None):
     subject=a.get('subjectId')
     if subject and get(db,subject)['kind']!='Subject':stop('invalid_subject')
     protected=flag(a.get('private',True));size=descriptor['size']
-    try:raw=(file_transport or download_bytes)(descriptor['url'],os.environ['ASTRID_MOODLE_TOKEN'],size)
+    try:raw=(file_transport or download_bytes)(descriptor['url'],token,size)
     except Exception:stop('download_failed')
     if len(raw)!=size:stop('size_changed_refresh_listing')
     sha=hashlib.sha256(raw).hexdigest();ref='doc:'+('private:' if protected else 'shared:')+sha

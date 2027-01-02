@@ -1,0 +1,2 @@
+# Optional owner-installed platform vault. Never auto-install or choose a third-party backend.
+keyring==25.7.0

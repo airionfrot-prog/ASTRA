@@ -13,7 +13,7 @@ import java.util.*;
 import org.json.*;
 
 public class Watch extends Activity implements MessageClient.OnMessageReceivedListener {
-  TextView status; ImageView face; boolean visible=false,off=false,approval=false,error=false; long lastReply=0,lastAttempt=0,pollUntil=0; String lastFace="", nodeId="";
+  TextView status; ImageView face; WatchDrill drill; String voiceSession="",voiceTitle="",voiceDraft="",voiceDraftId=""; boolean visible=false,off=false,approval=false,error=false; long lastReply=0,lastAttempt=0,pollUntil=0; String lastFace="", nodeId="";
   LinearLayout body;
   String active = null;
   long elapsed = 0, stamp = 0;
@@ -62,6 +62,9 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
     status.setText("ASTRID · Статус не получен");
     body.addView(status);face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(face,new LinearLayout.LayoutParams(dp(64),dp(54)));updateFace();
     button("Статус", () -> send("status", ""));
+    button("OmniChat: выбранный сеанс",()->send("voice_status",""));
+    button("OmniChat: текст",()->voiceEditor(""));
+    button("OmniChat: диктовка",()->{if(voiceSession.isEmpty()){status.setText("Сначала проверьте сеанс на телефоне");return;}new AlertDialog.Builder(this).setTitle("Системная диктовка") .setMessage("Системная служба может использовать сеть. Запрос отправляется после отдельного подтверждения текста.").setNegativeButton("Отмена",null).setPositiveButton("Диктовать",(d,w)->{try{startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true),6);}catch(ActivityNotFoundException e){status.setText("Диктовка не установлена");}}).show();});
     button("Запись на телефоне", () -> send("start", ""));
     button("Отметка", () -> send("mark", ""));
     button(
@@ -88,6 +91,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
             status.setText("Диктовка не установлена");
           }
         });
+  drill=new WatchDrill(this);drill.attach(body);
   }
 
   protected void onResume() {
@@ -103,6 +107,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
     visible=false;updateFace();super.onPause();
   }
 
+  void voiceEditor(String text){if(voiceSession.isEmpty()){status.setText("Проверьте выбранный сеанс");return;}EditText input=new EditText(this);input.setText(text);input.setMaxLines(5);new AlertDialog.Builder(this).setTitle(voiceTitle).setView(input).setNegativeButton("Отмена",null).setPositiveButton("Проверить",(d,w)->{String value=input.getText().toString().trim();if(value.isEmpty()||value.length()>3500){status.setText("Запрос 1–3500 знаков");return;}String expected=voiceSession;new AlertDialog.Builder(this).setTitle("Передать в выбранный сеанс?").setMessage(voiceTitle+"\n"+value).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(v,i)->{if(!expected.equals(voiceSession))return;if(!voiceDraft.equals(value)||voiceDraftId.isEmpty())voiceDraftId=UUID.randomUUID().toString();voiceDraft=value;send("voice_turn",value);}).show();}).show();}
   void send(String op, String text) {
     if(active!=null){status.setText("Предыдущий запрос ещё не подтверждён");return;}
     lastAttempt=SystemClock.elapsedRealtime(); final String locating=UUID.randomUUID().toString();active=locating;error=false;approval=false;updateFace();
@@ -123,7 +128,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
               try {
                 String id = UUID.randomUUID().toString();nodeId=nodes.get(0).getId();
                 active = id;
-                JSONObject q = new JSONObject().put("id", id).put("op", op).put("text", text);
+                JSONObject q = new JSONObject().put("id", id).put("op", op).put("text", text);if(op.equals("voice_turn"))q.put("sessionId",voiceSession).put("clientTurnId",voiceDraftId);if(op.equals("drill_sync")){try{JSONObject batch=drill.payload();q.put("deckId",batch.getString("deckId")).put("reviews",batch.getJSONArray("reviews"));}catch(Exception ex){active=null;error=true;updateFace();status.setText("Нет данных повторения");return;}}
                 status.setText("Ожидаю телефон…");updateFace();
                 Wearable.getMessageClient(this)
                     .sendMessage(
@@ -138,7 +143,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
                         status.setText("Телефон не подтвердил действие");
                       }
                     },
-                    8000);
+                    op.startsWith("voice_")?30000:8000);
               } catch (JSONException e) {
                 active=null;error=true;updateFace();status.setText("Действие не подготовлено");
               }
@@ -155,13 +160,14 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
       elapsed = r.optLong("elapsed");
       stamp = SystemClock.elapsedRealtime();
       running = r.optBoolean("recording") && !r.optBoolean("paused");
-      status.setText(r.optString("message"));updateFace();
+      if(r.has("drillDeck")&&drill!=null){try{drill.install(r.getJSONObject("drillDeck"));}catch(Exception ex){status.setText("Колода не сохранена: "+ex.getMessage());return;}}if(r.optBoolean("drillReceipt")&&drill!=null)drill.acknowledged();if(r.optBoolean("voiceError")){voiceSession="";voiceTitle="";error=true;}else if(r.has("sessionId")){String next=r.optString("sessionId");if(!next.equals(voiceSession)){voiceDraftId="";voiceDraft="";}voiceSession=next;voiceTitle=r.optString("sessionTitle");if(r.has("voiceState")&&!r.optString("voiceState").isEmpty()&&r.optString("message").startsWith("ПК подтвердил")){voiceDraftId="";voiceDraft="";}}status.setText((r.has("sessionTitle")?r.optString("sessionTitle")+": ":"")+r.optString("message"));updateFace();
     } catch (JSONException ignored) {
     }
   }
 
   protected void onActivityResult(int rq, int c, Intent d) {
     super.onActivityResult(rq, c, d);
+    if(rq==6&&c==RESULT_OK&&d!=null){ArrayList<String> v=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(v!=null&&!v.isEmpty())voiceEditor(v.get(0));return;}
     if (rq == 5 && c == RESULT_OK && d != null) {
       ArrayList<String> r = d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
       if (r != null && !r.isEmpty())

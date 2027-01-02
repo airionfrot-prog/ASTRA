@@ -21,6 +21,12 @@ def main(raw):
         if request.get('op') in ('runtime','runtime_agent','runtime_worker'):
             from core.application.runtime import handle as runtime_handle
             value=runtime_handle(db,folder,request,agent=request['op']=='runtime_agent',internal=request['op']=='runtime_worker')
+        elif request.get('op')=='project':
+            from core.application.project_console import handle as project_handle
+            value=project_handle(folder,request)
+        elif request.get('op')=='telegram':
+            from core.application.telegram_personal import handle as td_handle
+            value=td_handle(db,folder,request)
         elif request.get('op')=='agent':
             from core.application.agent import agent
             from core.application.runtime_policy import legacy_gate

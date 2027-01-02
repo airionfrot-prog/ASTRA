@@ -17,7 +17,7 @@ import org.json.*;
 
 public class Phone extends Activity {
   static volatile boolean front = false;
-  Stock db;
+  Stock db; PhoneVoice voice; PhoneDrill drill;
   String tab = "Устройство";
   LinearLayout root, body;
   TextView rec, signal; ImageView face; String lastFace=""; boolean micApproval=false;
@@ -76,23 +76,25 @@ public class Phone extends Activity {
     db = new Stock(this);
     if (Capture.current == null) db.recover();
     Capture.channels(this);
+    voice=new PhoneVoice(this);drill=new PhoneDrill(this);OrbitNotice.channels(this);
     render();
   }
 
   protected void onResume() {
     super.onResume();
     front = true;
+    if(voice!=null)voice.resume();
     handler.post(tick);
   }
 
   protected void onPause() {
-    front = false; updateFace();
+    front = false; if(voice!=null)voice.pause(); updateFace();
     handler.removeCallbacks(tick);
     super.onPause();
   }
 
   protected void onDestroy() {
-    db.close();
+    if(voice!=null)voice.destroy();db.close();
     super.onDestroy();
   }
 
@@ -130,6 +132,7 @@ public class Phone extends Activity {
 
   public void onRequestPermissionsResult(int req, String[] ps, int[] res) {
     super.onRequestPermissionsResult(req, ps, res); if(req==10){micApproval=false;updateFace();}
+    if(req==41){if(voice!=null)voice.permissionResult(res.length>0&&res[0]==PackageManager.PERMISSION_GRANTED);return;}
     if (req == 10 && res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
       command("start");
     else if (req == 10) note("Доступ к микрофону не предоставлен");
@@ -137,7 +140,7 @@ public class Phone extends Activity {
       calendarConsent();
   }
 
-  void updateFace(){ if(face==null)return; String state=MascotState.select(front,Capture.current!=null&&!Capture.paused,false,false,micApproval,!Capture.reason.isEmpty()); if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state)); }
+  void updateFace(){ if(face==null)return; String state=MascotState.select(front,(Capture.current!=null&&!Capture.paused)||(voice!=null&&voice.listening),voice!=null&&voice.offline,voice!=null&&voice.busy,micApproval||(voice!=null&&voice.approval),!Capture.reason.isEmpty()||(voice!=null&&voice.error)); if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state)); }
 
   void render() {
     signal = null;
@@ -162,6 +165,7 @@ public class Phone extends Activity {
     sc.addView(body);
     if (tab.equals("Устройство")) device();
     else if (tab.equals("История")) items(null);
+    else if(tab.equals("Учёба")){drill.display();}
     else if (tab.equals("Память")) {
       btn(
           body,
@@ -194,6 +198,7 @@ public class Phone extends Activity {
           });
       items("Task");
     } else {
+      if(voice!=null)voice.display();
       android.widget.ImageView pic = new android.widget.ImageView(this);
       pic.setImageResource(R.drawable.pixel_mini_idle);
       pic.setContentDescription("Pixel Mini");
@@ -232,7 +237,7 @@ public class Phone extends Activity {
     LinearLayout bar = new LinearLayout(this);
     nav.addView(bar);
     root.addView(nav);
-    for (String t : new String[] {"Устройство", "История", "ASTRID", "Память", "Органайзер"})
+    for (String t : new String[] {"Устройство", "История", "ASTRID", "Память", "Органайзер", "Учёба"})
       btn(
           bar,
           t,
@@ -339,6 +344,7 @@ public class Phone extends Activity {
   }
 
   void device() {
+    body.addView(text("Уведомления по событиям",18));for(int i=0;i<OrbitNotice.IDS.length;i++){String key=OrbitNotice.IDS[i];CheckBox opt=new CheckBox(this);opt.setText(OrbitNotice.TITLES[i]);opt.setTextColor(Color.WHITE);opt.setChecked(getSharedPreferences("prefs",0).getBoolean("notify-"+key,"tasks".equals(key)));opt.setOnCheckedChangeListener((v,checked)->{getSharedPreferences("prefs",0).edit().putBoolean("notify-"+key,checked).apply();if(checked&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},43);});body.addView(opt);}body.addView(text("Только локальные реальные события. Удалённые push-уведомления без сопряжённого сеанса не обещаются.",13));
     btn(body, "Wake-on-LAN", this::wol);
     CheckBox pin = new CheckBox(this);
     pin.setText("Кнопка петлички (если ОС передаёт событие)");
@@ -685,6 +691,7 @@ public class Phone extends Activity {
       return;
     }
     if (data.getData() == null) return;
+    if(code==42){drill.importFile(data.getData());return;}
     Uri uri = data.getData();
     try {
       if (code == 22 && exporting != null) {
