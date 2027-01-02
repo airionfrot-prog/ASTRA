@@ -28,6 +28,9 @@ def main(raw):
         if request.get('op') in ('runtime','runtime_agent','runtime_worker'):
             from core.application.runtime import handle as runtime_handle
             value=runtime_handle(db,folder,request,agent=request['op']=='runtime_agent',internal=request['op']=='runtime_worker')
+        elif request.get('op')=='office_handoff':
+            from core.application.office_handoff import handle as office_handoff
+            value=office_handoff(db,folder,request)
         elif request.get('op')=='restore':
             from core.application.profile_restore import handle as restore_handle
             value=restore_handle(db,folder,request)

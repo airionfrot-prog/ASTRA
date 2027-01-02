@@ -25,7 +25,7 @@ TOOLS={
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
 READS={'study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
-WRITES={'recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
+WRITES={'model.monitor.configure','model.monitor.check','model.monitor.read','recording.semantic.accept','study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
     from core.application.runtime_policy import denied
@@ -234,7 +234,11 @@ def tick(db,folder):
     if not row:
         from core.application.runtime_flows import evaluate
         job=evaluate(db,enqueue)
-        return {'worked':bool(job or advanced or sch or notice),'scheduledId':job,'planId':advanced,'studySeries':sch,'notificationsCreated':notice}
+        monitor=None
+        if not (job or advanced or sch or notice):
+            from core.application.runtime_monitor import evaluate as monitor_evaluate
+            monitor=monitor_evaluate(db)
+        return {'worked':bool(job or advanced or sch or notice or monitor),'scheduledId':job,'planId':advanced,'studySeries':sch,'notificationsCreated':notice,'modelMonitor':monitor}
     i,tool,raw=row
     from core.application.runtime_resources import acquire,release
     ticket=None
@@ -378,6 +382,10 @@ def run_request(db,folder,q,agent=False,internal=False):
         token=txt(q.get('token'),40,True)
         return {'renewed':renew(folder,token,q.get('seconds'))} if a=='lease.renew' else {'released':release(folder,token) is None}
     if a=='scheduler.tick' and internal:return tick(db,folder)
+    if a in ('model.monitor.status','model.monitor.configure','model.monitor.check','model.monitor.read'):
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_monitor import owner as monitor_owner
+        return monitor_owner(db,q)
     if a in ('recording.semantic.preview','recording.semantic.read','recording.semantic.reserve','recording.semantic.store','recording.semantic.fail','recording.semantic.list','recording.semantic.accept'):
         if agent or internal!=(a in ('recording.semantic.read','recording.semantic.reserve','recording.semantic.store','recording.semantic.fail')):stop('permission_denied')
         from core.application import runtime_lecture_semantic as semantic
