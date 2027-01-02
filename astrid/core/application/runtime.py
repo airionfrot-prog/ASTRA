@@ -39,7 +39,7 @@ def route_catalog(db=None):
         office=dependency_status()
         office_available=office.get('pptx') or office.get('xlsx')
     except ImportError:office_available=False
-    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='office.author' and office_available or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready()
+    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='office.author' and office_available or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready(db)
     return {'version':1,'items':[{'name':k,'permission':v[0],'inputSchema':schema(k,v[1])[0],'outputSchema':schema(k,v[1])[1],'adapter':v[2],'available':available(k,v) and not denied(db,k,v[0]),'permissionDenied':denied(db,k,v[0]),'error':'permission_denied' if denied(db,k,v[0]) else None if available(k,v) else 'adapter_required'} for k,v in TOOLS.items()], 'entityKinds':list(KINDS.values()),'memoryKinds':sorted(MEMORIES),'runStates':sorted(RUNSTATES)}
 def params(tool,args,allow_refs=False):
     from core.application.runtime_contracts import validate
@@ -369,9 +369,11 @@ def run_request(db,folder,q,agent=False,internal=False):
     if a=='model.usage.record' and internal:
         from core.application.runtime_metering import record
         return record(db,q)
-    if a in ('lease.acquire','lease.release') and internal:
-        from core.application.runtime_resources import acquire,release
-        return {'token':acquire(folder,q.get('kind'),q.get('seconds'))} if a=='lease.acquire' else {'released':release(folder,txt(q.get('token'),40,True)) is None}
+    if a in ('lease.acquire','lease.release','lease.renew') and internal:
+        from core.application.runtime_resources import acquire,release,renew
+        if a=='lease.acquire':return {'token':acquire(folder,q.get('kind'),q.get('seconds'))}
+        token=txt(q.get('token'),40,True)
+        return {'renewed':renew(folder,token,q.get('seconds'))} if a=='lease.renew' else {'released':release(folder,token) is None}
     if a=='scheduler.tick' and internal:return tick(db,folder)
     if agent:
         from core.application.runtime_policy import agent_read_gate
@@ -498,6 +500,26 @@ def handle(db,folder,q,agent=False,internal=False):
         with db:
             db.execute('BEGIN IMMEDIATE')
             return worker(db,q) if internal else owner(db,q)
+    if q.get('action')=='system.setup':
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_setup import setup
+        return setup(db,folder)
+    if isinstance(q.get('action'),str) and q['action'].startswith('model.assets.'):
+        if agent:stop('permission_denied')
+        from core.application.runtime_assets import owner,admitted,status as asset_status
+        a=q['action']
+        if internal:
+            if a!='model.assets.check':stop('permission_denied')
+            if q.get('fast') is True:
+                r=asset_status(db,q.get('assetId'))
+                return {'verified':r['status']=='ready' and r.get('manifestDigest')==q.get('manifestDigest')}
+            if q.get('assetId')=='tinyasr-batch':
+                from core.application.runtime_media import ffmpeg_path
+                if not ffmpeg_path():stop('adapter_required:ffmpeg')
+            _,rec=admitted(db,q.get('assetId'),keep=False)
+            return {'verified':True,'manifestDigest':rec['manifestDigest'],'binaryName':rec.get('filenames',{}).get('binary')}
+        if a=='model.assets.check':stop('permission_denied')
+        with db:return owner(db,q)
     if q.get('action') in ('credentials.status','credentials.set','credentials.remove','credentials.useEnvironment'):
         # No write receipt, request digest or stored plaintext arguments.
         if agent or internal:stop('permission_denied')

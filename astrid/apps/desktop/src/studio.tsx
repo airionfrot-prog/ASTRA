@@ -37,8 +37,8 @@ function Intake({section,profile,files,save,open,enqueue,calendar,upload,program
     <p role="status">{message}</p>
    </div>
    <div className="wsStack">
-    <div className="sheet"><small>Подключение · недоступно</small><h2>{inbox?mode:web?'BrowserOS neo':'Астрид'}</h2>
-     <p>{inbox?'Автоматическое получение и отправка сообщений отключены. Можно разобрать скопированный текст.':web?'Нет активной сессии портала. Используйте ручной импорт материалов.':'Поручение сохранится на устройстве. Для автоматического запуска нужен подключённый исполнитель.'}</p>
+    <div className="sheet"><small>Ручной захват · без внешнего действия</small><h2>{inbox?mode:web?'BrowserOS neo':'Астрид'}</h2>
+     <p>{inbox?'Этот локальный черновик не получает и не отправляет сообщения. Подключения Telegram находятся в рабочем разделе выше.':web?'Этот черновик не открывает портал. Используйте официальный доступ в рабочем разделе выше.':'Этот локальный черновик не запускает исполнителя. Для сеанса и поручения используйте основной раздел выше.'}</p>
      <button onClick={()=>open(inbox?'Подключения':web?'Разрешения':'Модели')}>Настроить</button>
     </div>
     <div className="sheet"><h2>Быстрые действия</h2>
@@ -74,8 +74,7 @@ function Documents({profile,save,enqueue,files}:PanelProps){
     <div className="stationTools"><button onClick={()=>put({...doc,body:doc.body+'\n---\n'})}>＋ Страница</button>
      <button className="primary" disabled={!doc.body.trim()} onClick={async()=>{try{await save({...fresh('note'),name:stamp,text:doc.body});set('Копия сохранена в файлах')}catch{set('Ошибка сохранения')}}}>Сохранить копию</button>
     </div><p role="status">{notice}</p>
-    <details><summary>DOCX, PPTX и OCR</summary><p>Офисный движок не подключён. Можно подготовить задание на конвертацию.</p>
-     <button onClick={()=>enqueue('Офис · '+stamp,doc.body)}>Подготовить задание</button></details>
+    <details><summary>Экспорт из локального редактора</summary><p>Этот редактор сохраняет HTML и текст. Настоящие DOCX, PPTX и XLSX создаются в основном редакторе выше.</p></details>
    </div>
    <div className="wsStack">
     <div className="stationTools"><button onClick={html}>Скачать HTML</button><button onClick={()=>window.print()}>Печать / PDF</button>

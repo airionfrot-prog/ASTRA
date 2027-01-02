@@ -1,0 +1,2 @@
+# Optional local model integrity parser (no model download).
+onnx==1.24.0

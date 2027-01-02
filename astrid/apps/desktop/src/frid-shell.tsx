@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import React,{useEffect,useRef,useState} from 'react'
 
-export type FridRoute='home'|'assistant'|'overview'|'calendar'|'study'|'files'|'programs'|'plotter'|'settings'|'queue'|'browser'
+export type FridRoute='home'|'assistant'|'overview'|'calendar'|'study'|'files'|'programs'|'plotter'|'settings'|'queue'|'browser'|'memory'|'projects'
 type NavItem={key:FridRoute;label:string;icon:string}
 const glyphs:Record<string,string>={
  chat:'M4 5h16v12H9l-5 4zm4 4h8m-8 4h6',
@@ -22,7 +22,7 @@ const nav:NavItem[]=[{key:'assistant',label:'Астрид',icon:'chat'},{key:'ho
 export type FridRecent={id:string;title:string;description?:string;open:()=>void}
 export function FridShell({active,heading,profile,onNavigate,onSearch,recent=[],actions,children}:{active:FridRoute;heading:string;profile:string;onNavigate:(r:FridRoute)=>void;onSearch?:(q:string)=>void;recent?:FridRecent[];actions?:React.ReactNode;children:React.ReactNode}){
  const [search,write]=useState(''),[railOpen,setRailOpen]=useState(false)
- useEffect(()=>{const by:Record<FridRoute,string>={home:'companion',assistant:'companion',overview:'memory',calendar:'organizer',study:'study',files:'memory',programs:'workspace',plotter:'workspace',settings:'system',queue:'organizer',browser:'workspace'};void invoke('calendar',{request:{op:'runtime',action:'context.set',view:{space:by[active],tab:active},requestId:crypto.randomUUID()}}).catch(()=>{/* local drafts still operate offline */})},[active])
+ useEffect(()=>{const by:Record<FridRoute,string>={home:'companion',assistant:'companion',overview:'memory',calendar:'organizer',study:'study',files:'memory',programs:'workspace',plotter:'workspace',settings:'system',queue:'organizer',browser:'workspace',memory:'memory',projects:'organizer'};void invoke('calendar',{request:{op:'runtime',action:'context.set',view:{space:by[active],tab:active},requestId:crypto.randomUUID()}}).catch(()=>{/* local drafts still operate offline */})},[active])
  const toggle=useRef<HTMLButtonElement>(null)
  function closeDrawer(){setRailOpen(false);toggle.current?.focus()}
  useEffect(()=>{if(!railOpen)return;const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();closeDrawer()}};window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape)},[railOpen])
@@ -33,8 +33,8 @@ export function FridShell({active,heading,profile,onNavigate,onSearch,recent=[],
  <aside id="frid-list" className={'frid-list'+(railOpen?' visible':'')} aria-label="Рабочее пространство"><div className="frid-list-brand"><b>ASTRID</b></div>
  <button className="frid-list-primary" onClick={()=>select('assistant')}><span>Открыть Астрид</span></button>
  {onSearch?<form className="frid-side-search" onSubmit={e=>{e.preventDefault();if(search.trim()){setRailOpen(false);onSearch(search.trim())}}}><FridIcon name="search" size={15}/><input aria-label="Найти материалы" placeholder="Поиск материалов" value={search} onChange={e=>write(e.target.value)}/><button type="submit" aria-label="Искать" disabled={!search.trim()}><FridIcon name="arrow" size={14}/></button></form>:null}
- <div className="frid-list-section"><small>ПЛАНИРОВАНИЕ</small>{([['home','Рабочий стол'],['calendar','Календарь'],['queue','Очередь на сегодня'],['study','Повторение']] as const).map(([key,title])=><button key={key} aria-current={key===active?'page':undefined} onClick={()=>select(key)}><span>{title}</span></button>)}</div>
- <div className="frid-list-section"><small>МАТЕРИАЛЫ</small>{recent.length?recent.slice(0,5).map(x=><button key={x.id} title={x.title} onClick={()=>{setRailOpen(false);x.open()}}><span>{x.title}</span></button>):<p>Недавние материалы появятся после добавления файлов.</p>}<button aria-current={active==='files'?'page':undefined} onClick={()=>select('files')}><span>Все материалы</span></button></div>
+ <div className="frid-list-section"><small>ПЛАНИРОВАНИЕ</small>{([['home','Рабочий стол'],['calendar','Календарь'],['queue','Очередь на сегодня'],['projects','Проекты и задачи'],['study','Учёба']] as const).map(([key,title])=><button key={key} aria-current={key===active?'page':undefined} onClick={()=>select(key)}><span>{title}</span></button>)}</div>
+ <div className="frid-list-section"><small>МАТЕРИАЛЫ</small>{recent.length?recent.slice(0,5).map(x=><button key={x.id} title={x.title} onClick={()=>{setRailOpen(false);x.open()}}><span>{x.title}</span></button>):<p>Недавние материалы появятся после добавления файлов.</p>}<button aria-current={active==='files'?'page':undefined} onClick={()=>select('files')}><span>Все материалы</span></button><button aria-current={active==='memory'?'page':undefined} onClick={()=>select('memory')}><span>Общая память</span></button></div>
  <div className="frid-list-section"><small>ИНСТРУМЕНТЫ</small><button onClick={()=>select('programs')} aria-current={active==='programs'?'page':undefined}><span>Программы</span></button><button onClick={()=>select('browser')} aria-current={active==='browser'?'page':undefined}><span>Веб-закладки</span></button></div>
  {profile==='review'&&<div className="frid-profile" role="status">Режим проверки</div>}</aside>
  <div className="frid-panel"><div className="frid-top"><button ref={toggle} className="frid-toggle-list" aria-controls="frid-list" aria-expanded={railOpen} aria-label="Список разделов" onClick={()=>setRailOpen(v=>!v)}><FridIcon name="menu"/></button><div className="frid-breadcrumb"><b>{heading}</b></div><div className="frid-top-actions">{actions}</div></div><div id="frid-content" tabIndex={-1} className="frid-content">{children}</div></div>

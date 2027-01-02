@@ -10,12 +10,19 @@ from core.application.calendar_time import CalendarError
 from core.application.agent_reliability import ReceiptError, guarded_call, needs_brief
 
 def main(raw):
-    folder=Path(os.environ['ASTRID_DATA_DIR']).expanduser().resolve() if os.environ.get('ASTRID_DATA_DIR') else Path.home()/'.dsh/profiles/desktop/astrid-data'
     if len(raw)>16777216:
         raise ValueError('limit')
     request=json.loads(raw.decode('utf-8-sig'))
     if not isinstance(request,dict) or not isinstance(request.get('op'),str):
         raise ValueError('invalid')
+    os.environ.setdefault('ASTRID_HOST_KIND','dsh')
+    raw_path=os.environ.get('ASTRID_DATA_DIR','')
+    if not raw_path or not Path(raw_path).expanduser().is_absolute():
+        if request.get('op')=='runtime' and request.get('action')=='system.setup':
+            from core.application.runtime_setup import unbound
+            return {'ok':True,'value':unbound('dsh')}
+        raise RuntimeProblem('profile_not_selected')
+    folder=Path(raw_path).expanduser().resolve()
     with profile(folder) as db:
         replayed=False
         if request.get('op') in ('runtime','runtime_agent','runtime_worker'):

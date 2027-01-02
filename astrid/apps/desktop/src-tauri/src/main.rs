@@ -29,6 +29,24 @@ fn calendar(request: Value, state: tauri::State<'_, Mutex<Core>>) -> Result<Valu
 fn main() {
     // Source-tree build only. A packaged sidecar is required for distribution.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    // Do not share browser-local draft storage with a different SQLite
+    // profile even when the owner launches the source-tree EXE directly.
+    let explicit = std::env::var_os("ASTRID_DATA_DIR").filter(|p| !p.is_empty());
+    let review = std::env::var_os("ASTRID_REVIEW").as_deref() == Some(std::ffi::OsStr::new("1"));
+    let profile = match explicit {
+        Some(p) => {
+            let chosen = std::path::PathBuf::from(p);
+            if review || !chosen.is_absolute() { panic!("Choose one absolute ASTRID profile, not review mode plus an owner profile"); }
+            chosen
+        }
+        None => if review { root.join(".demo/review") } else { root.join(".demo") },
+    };
+    if cfg!(target_os = "windows") {
+        // Microsoft WebView2 environment contract, set before creating the
+        // WebView. No previous WebView data is moved or copied.
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile.join("webview2"));
+    }
+
     let bundled = std::env::var_os("USERPROFILE").map(|home| {
         std::path::PathBuf::from(home)
             .join(".cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe")

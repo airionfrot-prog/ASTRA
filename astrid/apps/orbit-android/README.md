@@ -4,6 +4,8 @@
 
 ## Сборка
 
+Перед сборкой запустите из каталога `astrid`: `python scripts/doctor.py --target android --json`. Это чтение наличия JDK, SDK, platform 35, build tools и контрольной суммы Gradle Wrapper, без загрузки и без принятия лицензий. Даже найденный файл лицензии не является подтверждением согласия владельца.
+
 JDK 17, Android SDK Platform 35, Build Tools 35.0.0, Google Maven, Gradle 8.10.2. Установите SDK по правилам своей организации; лицензии принимает владелец SDK. Обёртка проверяет SHA256 архива Gradle.
 
 ```sh

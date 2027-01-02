@@ -11,6 +11,12 @@ runtime=Path(os.environ.get('ASTRID_TINYASR_ROOT') or Path.home()/'.dsh/dsh-runt
 models=runtime/'models'
 tiny=runtime/'target'/'release'/('tinyasr_transcribe.exe' if os.name=='nt' else 'tinyasr_transcribe')
 if not tiny.is_file():tiny=runtime/'target'/'release'/('astrid_transcribe.exe' if os.name=='nt' else 'astrid_transcribe')
+# App callers bind the exact pre-verified executable name; no silent legacy fallback.
+verified=os.environ.get('ASTRID_VERIFIED_TINYASR_BINARY')
+if verified:
+    names={('tinyasr_transcribe.exe' if os.name=='nt' else 'tinyasr_transcribe'),('astrid_transcribe.exe' if os.name=='nt' else 'astrid_transcribe')}
+    if verified not in names:raise ValueError('verified_runtime_mismatch')
+    tiny=runtime/'target'/'release'/verified
 pcm=directory/'block.f32'
 output=directory/'stream.webm'
 flags=getattr(subprocess,'CREATE_NO_WINDOW',0)

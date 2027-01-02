@@ -12,10 +12,22 @@ def load_asset(db,ref,limit):
     if len(b)!=r[1] or hashlib.sha256(b).hexdigest()!=r[0]:stop('asset_changed')
     return b,r[2]
 def tiny_root():return Path(os.environ.get('ASTRID_TINYASR_ROOT','') or Path.home()/'.dsh/dsh-runtimes/tinyasr/src-repo')
-def tiny_ready():
-    root=tiny_root();exe=root/'target/release'/('tinyasr_transcribe.exe' if os.name=='nt' else 'tinyasr_transcribe')
-    native=root/'target/release'/('astrid_transcribe.exe' if os.name=='nt' else 'astrid_transcribe')
-    return (exe.is_file() or native.is_file()) and all((root/'models'/f).is_file() for f in ('en-ru-uk.tzf','silero_vad.onnx','tinypar.tpar'))
+def ffmpeg_path():
+    # Same precedence as the worker, but reject missing/LFS pointer instead of
+    # advertising a working archive adapter. No caller-supplied path.
+    raw=os.getenv('ASTRID_FFMPEG');bundled=Path(__file__).resolve().parents[1]/'audio_win'/'ffmpeg.exe'
+    if raw:
+        p=Path(raw).expanduser();name=str(p) if p.is_absolute() else shutil.which(raw)
+    else:
+        name=str(bundled) if os.name=='nt' and bundled.is_file() and bundled.stat().st_size>10000 else shutil.which('ffmpeg')
+    try:
+        p=Path(name) if name else None
+        if p and p.is_file() and p.stat().st_size>10000 and (os.name=='nt' or os.access(p,os.X_OK)):return str(p)
+    except (OSError,ValueError):pass
+    return None
+def tiny_ready(db=None):
+    from core.application.runtime_assets import ready,candidate
+    return bool(ffmpeg_path()) and (candidate('tinyasr-batch') if db is None else ready(db,'tinyasr-batch'))
 def ocr(db,q):
     d=get(db,q.get('id'));ref=d['meta'].get('photoRef') or d['meta'].get('assetRef')
     if not ref:stop('asset_not_ready')
@@ -41,14 +53,17 @@ def ocr(db,q):
 def transcribe(db,q):
     d=get(db,q.get('recordingId'))
     if d['kind']!='Recording':stop('invalid_kind')
-    if not tiny_ready():stop('adapter_required:tinyasr')
+    ffmpeg=ffmpeg_path()
+    if not ffmpeg:stop('adapter_required:ffmpeg')
+    if not tiny_ready(db):stop('adapter_required:verified_tinyasr')
+    from core.application.runtime_assets import admitted
+    _,manifest=admitted(db,'tinyasr-batch',keep=False)
     raw,_=load_asset(db,d['meta'].get('audioRef'),60*1024*1024)
-    if not os.getenv('ASTRID_FFMPEG') and not shutil.which('ffmpeg') and os.name!='nt':stop('adapter_required:ffmpeg')
     script=Path(__file__).resolve().parents[1]/'audio_win'/'lecture_media.py'
     if not script.is_file():stop('adapter_required:media-worker')
     with tempfile.TemporaryDirectory(prefix='astrid-transcript-') as tmp:
         folder=Path(tmp);(folder/'input').write_bytes(raw)
-        try:r=subprocess.run([sys.executable,'-E','-s',str(script),tmp,'transcribe'],capture_output=True,timeout=300)
+        try:r=subprocess.run([sys.executable,'-E','-s',str(script),tmp,'transcribe'],capture_output=True,timeout=300,env={**os.environ,'ASTRID_VERIFIED_TINYASR_BINARY':manifest['filenames']['binary'],'ASTRID_FFMPEG':ffmpeg})
         except subprocess.TimeoutExpired:stop('transcription_timeout')
     if r.returncode or len(r.stdout)>4000000:stop('transcription_failed')
     try:rows=[json.loads(line) for line in r.stdout.decode().splitlines() if line.strip()]

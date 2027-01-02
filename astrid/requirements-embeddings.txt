@@ -2,3 +2,6 @@
 # Supply reviewed local model weights; no first-use downloads happen in ASTRID.
 onnxruntime==1.32.0
 tokenizers==1.0.1
+
+# Verify ONNX protobuf and reject external tensor paths before local execution.
+onnx==1.24.0

@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {writeFile} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
-import {join,resolve,dirname} from 'node:path'
+import {join,resolve,dirname,basename,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {existsSync} from 'node:fs'
 export const inject=['tools']
@@ -16,8 +16,10 @@ const root=process.env.ASTRID_ROOT?resolve(process.env.ASTRID_ROOT):
  (candidates.find(folder=>existsSync(join(folder,'core','api','bridge.py')))??join(homedir(),'Desktop','ASTRID'))
 const bundledPython=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python',exe('python'))
 const python=process.env.ASTRID_PYTHON||(existsSync(bundledPython)?bundledPython:windows?'python.exe':'python3')
-const dataFolder=process.env.ASTRID_DATA_DIR?resolve(process.env.ASTRID_DATA_DIR):join(homedir(),'.dsh','profiles','desktop','astrid-data')
+const dataFolder=process.env.ASTRID_DATA_DIR&&isAbsolute(process.env.ASTRID_DATA_DIR)?resolve(process.env.ASTRID_DATA_DIR):null
+const modulesRoot=resolve(moduleDir,'../..')
 const tinyRoot=process.env.ASTRID_TINYASR_ROOT?resolve(process.env.ASTRID_TINYASR_ROOT):join(homedir(),'.dsh','dsh-runtimes','tinyasr','src-repo')
+const childEnv={...process.env,ASTRID_HOST_KIND:'dsh',ASTRID_TINYASR_ROOT:process.env.ASTRID_TINYASR_ROOT||tinyRoot,...(basename(modulesRoot)==='node_modules'?{ASTRID_DSH_MODULE_ROOT:modulesRoot}:{}),...(dataFolder?{ASTRID_DATA_DIR:dataFolder}:{})}
 const genofficeRoot=process.env.ASTRID_GENOFFICE_ROOT?resolve(process.env.ASTRID_GENOFFICE_ROOT):
  ([join(root,'..','genoffice'),join(root,'genoffice'),join(homedir(),'Desktop','genoffice')].find(folder=>existsSync(join(folder,'apps','slides','astrid-host')))??join(root,'..','genoffice'))
 const pythonArgs=['-E','-s','-X','utf8','-u']
@@ -73,9 +75,35 @@ function systemAudio(cmd,send){
 
 
 
+
+async function modelAdmission(assetId,sendBridge){
+ // One verified local binary/model set and one heavy slot for live/file STT.
+ // Internal RPC cannot be invoked through the public HTTP owner or model routes.
+ const call=async(action,args={})=>{
+  const r=await sendBridge(Buffer.from(JSON.stringify({op:'runtime_worker',action,...args})),AbortSignal.timeout(20000))
+  if(!r.ok)throw Error(r.error||'model_asset_unverified')
+  return r.value
+ }
+ const check=await call('model.assets.check',{assetId})
+ if(!check.verified)throw Error('model_asset_unverified')
+ const l=await call('lease.acquire',{kind:'recording.transcribe',seconds:120})
+ let released=false,last=Date.now(),lastCheck=Date.now(),renewing=null
+ async function release(){if(released)return;released=true;await call('lease.release',{token:l.token}).catch(()=>{})}
+ async function renew(){
+  if(released)return false
+  if(Date.now()-lastCheck<10000&&Date.now()-last<30000)return true
+  if(!renewing)renewing=(async()=>{
+   const checkNow=await call('model.assets.check',{assetId,fast:true,manifestDigest:check.manifestDigest});if(!checkNow.verified)return false;lastCheck=Date.now()
+   if(Date.now()-last>=30000){const r=await call('lease.renew',{token:l.token,seconds:120});if(!r.renewed)return false;last=Date.now()}
+   return true
+  })().catch(()=>false).finally(()=>{renewing=null})
+  return renewing
+ }
+ return {release,renew,manifestDigest:check.manifestDigest,binaryName:check.binaryName}
+}
 const tinyHome=homedir()
 let tiny
-async function tinySession(cmd,send){
+async function tinySession(cmd,send,sendBridge){
  function end(s){
   if(tiny===s)tiny=null
   clearTimeout(s.timer);s.child.stdin.destroy()
@@ -85,16 +113,19 @@ async function tinySession(cmd,send){
   if(tiny)return send(409,{error:'busy'})
   const repo=tinyRoot
   const legacy=join(repo,'target','release',exe('tinyasr_stream')), native=join(repo,'target','release',exe('astrid_transcribe'))
-  const binary=existsSync(legacy)?legacy:native
-  if(!existsSync(binary))return send(503,{error:'runtime'})
-  const child=spawn(binary,[...(binary===legacy?[]:['--stream']),join(repo,'models','en-ru-uk.tzf'),join(repo,'models','silero_vad.onnx'),'ru','4'],{cwd:repo,windowsHide:true,stdio:['pipe','pipe','ignore']})
-  const s=tiny={token:randomUUID(),child,msg:{text:'',stable:''},ready:false}
+  let admission;try{admission=await modelAdmission('tinyasr-live',sendBridge)}catch(e){return send(503,{error:e.message==='resource_busy'?'resource_busy':'model_asset_unverified'})}
+  // Recheck the process slot after asynchronous verification.
+  if(tiny){await admission.release();return send(409,{error:'busy'})}
+  const binary=admission.binaryName===exe('tinyasr_stream')?legacy:admission.binaryName===exe('astrid_transcribe')?native:null
+  if(!binary||!existsSync(binary)){await admission.release();return send(503,{error:'model_asset_unverified'})}
+  let child;try{child=spawn(binary,[...(binary===legacy?[]:['--stream']),join(repo,'models','en-ru-uk.tzf'),join(repo,'models','silero_vad.onnx'),'ru','4'],{cwd:repo,windowsHide:true,stdio:['pipe','pipe','ignore']})}catch{await admission.release();return send(503,{error:'runtime'})}
+  const s=tiny={token:randomUUID(),child,admission,msg:{text:'',stable:''},ready:false}
   s.dispose=()=>end(s)
   s.timer=setTimeout(()=>end(s),20000)
   s.done=new Promise(ok=>{
    child.on('error',()=>{end(s);ok()})
    child.stdin.on('error',()=>end(s))
-   child.once('close',()=>{end(s);ok()})
+   child.once('close',()=>{s.admission.release();end(s);ok()})
   })
   let buffer=''
   child.stdout.setEncoding('utf8')
@@ -125,6 +156,7 @@ async function tinySession(cmd,send){
  }
  const s=tiny
  if(!s||cmd.token!==s.token)return send(404,{error:'missing'})
+ if(!await s.admission.renew()){end(s);return send(503,{error:'resource_lease_lost'})}
  clearTimeout(s.timer)
  s.timer=setTimeout(()=>end(s),20000)
  if(cmd.action==='stop'){
@@ -149,12 +181,13 @@ import {tmpdir} from 'node:os'
 const imports=new Map()
 async function disposeLecture(j){
  if(!j||!imports.delete(j.key))return
- clearTimeout(j.timer)
+ clearTimeout(j.timer);clearInterval(j.renewTimer)
  if(j.child?.exitCode===null&&!j.child.killed)j.child.kill()
+ if(!j.child||j.child.exitCode!==null)await j.admission?.release()
  for(const n of ['block.f32','input','stream.webm'])await unlink(join(j.dir,n)).catch(()=>{})
  await rmdir(j.dir).catch(()=>{})
 }
-async function mediaOperation(cmd){
+async function mediaOperation(cmd,sendBridge){
  if(cmd.action==='begin'){
   if(imports.size>=2||!['import','transcribe','peaks'].includes(cmd.mode))throw Error('busy')
   const key=randomUUID(),dir=await mkdtemp(join(tmpdir(),'astrid-lecture-'))
@@ -180,7 +213,13 @@ async function mediaOperation(cmd){
   return {}
  }
  if(cmd.action==='run'&&j.size&&!j.child){
-  const child=j.child=spawn(python,[...pythonArgs,join(root,'core','audio_win','lecture_media.py'),j.dir,j.mode],{env:{...process.env,USERPROFILE:tinyHome,ASTRID_TINYASR_ROOT:tinyRoot},windowsHide:true,stdio:['ignore','pipe','ignore']})
+  if(j.mode!=='peaks'){
+   if(j.admitting)throw Error('busy');j.admitting=true
+   try{j.admission=await modelAdmission('tinyasr-batch',sendBridge)}finally{j.admitting=false}
+   if(!imports.has(j.key)){await j.admission.release();throw Error('expired')}
+  }
+  let child;try{child=j.child=spawn(python,[...pythonArgs,join(root,'core','audio_win','lecture_media.py'),j.dir,j.mode],{env:{...process.env,USERPROFILE:tinyHome,ASTRID_TINYASR_ROOT:tinyRoot,...(j.admission?{ASTRID_VERIFIED_TINYASR_BINARY:j.admission.binaryName}:{})},windowsHide:true,stdio:['ignore','pipe','ignore']})}catch(e){await j.admission?.release();throw e}
+  if(j.admission){j.renewTimer=setInterval(async()=>{if(!await j.admission.renew()){j.error='resource_lease_lost';if(child.exitCode===null&&!child.killed)child.kill()}},15000);j.renewTimer.unref?.()}
   let buf=''
   child.stdout.setEncoding('utf8')
   child.stdout.on('data',v=>{
@@ -194,8 +233,9 @@ async function mediaOperation(cmd){
     if(x.finished)j.finish=x
    }catch{j.error='transcription'}
   })
-  child.once('error',()=>{j.error='runtime'})
-  child.once('close',()=>{if(!j.finish&&!j.error)j.error='transcription'})
+  const release=()=>{clearInterval(j.renewTimer);j.admission?.release()}
+  child.once('error',()=>{j.error='runtime';release()})
+  child.once('close',()=>{release();if(!j.finish&&!j.error)j.error='transcription'})
   return {}
  }
  if(cmd.action==='status')return {parts:j.parts.slice(cmd.index||0),time:j.time,error:j.error,...j.finish,size:j.finish&&j.mode==='import'?(await stat(join(j.dir,'stream.webm'))).size:0}
@@ -440,7 +480,7 @@ function run(input,signal){
   const parsed=JSON.parse(input.toString('utf8')),raw=JSON.stringify(parsed)
   if(Buffer.byteLength(raw)>16777216)return reject(Error('limit'))
   if(!worker){
-   const child=spawn(python,[...pythonArgs,'-m','core.api.bridge','--serve'],{cwd:root,windowsHide:true,stdio:'pipe'})
+   const child=spawn(python,[...pythonArgs,'-m','core.api.bridge','--serve'],{cwd:root,env:childEnv,windowsHide:true,stdio:'pipe'})
    const w={child,pending:null,buffer:''}
    worker=w
    const stop=error=>{
@@ -623,7 +663,7 @@ function registerAgent(ctx,send){
  }
  const calendarMutations=new Set(['event_create','event_update','event_delete','task_create','task_update','task_delete','series_commit'])
  const agentMutations=new Set(['create','update','delete','restore','memory_save','document_create','office_create','document_replace','slide_write','cell_write','grade_add',...[...calendarMutations].filter(a=>a!=='series_commit').map(a=>'calendar_'+a)])
- const isMutation=c=>c.op==='assessment'&&c.action==='save_review'||c.op==='browser'&&c.action!=='catalog'||c.op==='author'&&c.action==='compose'||c.op==='telegram'&&!['status','auth_state','send_status'].includes(c.action)||c.op==='project'&&['start','cancel','sandbox_prepare','sandbox_start','sandbox_cancel','sandbox_artifact'].includes(c.action)||c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop|submit|share|remove|useEnvironment|close|activate|context|planMode|accept|reject))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
+ const isMutation=c=>c.op==='assessment'&&c.action==='save_review'||c.op==='browser'&&c.action!=='catalog'||c.op==='author'&&c.action==='compose'||c.op==='telegram'&&!['status','auth_state','send_status'].includes(c.action)||c.op==='project'&&['start','cancel','sandbox_prepare','sandbox_start','sandbox_cancel','sandbox_artifact'].includes(c.action)||c.op==='runtime'&&c.action==='model.assets.verify'||c.op==='runtime_worker'||['runtime','runtime_agent'].includes(c.op)&&/^(.*\.(create|report|forget|set|save|link|delete|merge|restore|pin|enqueue|control|prepare|resolve|begin|mark|segment|finish|edit|configure|reindex|materialize|drop|submit|share|remove|useEnvironment|close|activate|context|planMode|accept|reject))$/.test(c.action)||c.op==='sync'||c.op==='calendar'&&calendarMutations.has(c.action)||c.op==='agent'&&(agentMutations.has(c.action)||c.action==='folders'&&Array.isArray(c.path)&&c.path.length>0||c.action==='widgets'&&Object.hasOwn(c,'visible'))
  function notifyClients(){serial++;for(const notify of [...subscribers])try{notify()}catch{}}
  function enqueue(input,signal){
   return new Promise((resolve,reject)=>{
@@ -678,7 +718,7 @@ function registerAgent(ctx,send){
   }
  }
  const refreshBrief=()=>refreshing??=(enqueue(Buffer.from('{"op":"brief"}')).catch(()=>{brief=null}).finally(()=>{refreshing=undefined}))
- const flags=new Set();const marker=stage=>{flags.add(stage);return writeFile(join(dataFolder,'agent-status.json'),JSON.stringify({stage,flags:[...flags],pid:process.pid,at:new Date().toISOString()})).catch(()=>{})}
+ const flags=new Set();const marker=stage=>{flags.add(stage);if(!dataFolder)return Promise.resolve();return writeFile(join(dataFolder,'agent-status.json'),JSON.stringify({stage,flags:[...flags],pid:process.pid,at:new Date().toISOString()})).catch(()=>{})}
 export function apply(ctx,config={}){
  if(config.personal){
  registerAgent(ctx,enqueue)
@@ -695,9 +735,9 @@ export function apply(ctx,config={}){
  marker("server-loaded")
  // The UI's 30-second bridge must not own a long OCR/STT/network job.
  ctx.effect(()=>{
-  if(!existsSync(join(root,'core','api','runtime_worker.py')))return
+  if(!dataFolder||!existsSync(join(root,'core','api','runtime_worker.py')))return
   let child=null,closed=false,restart
-  const launch=()=>{if(closed)return;child=spawn(python,[...pythonArgs,'-m','core.api.runtime_worker'],{cwd:root,windowsHide:true,stdio:['ignore','pipe','ignore']})
+  const launch=()=>{if(closed)return;child=spawn(python,[...pythonArgs,'-m','core.api.runtime_worker'],{cwd:root,env:childEnv,windowsHide:true,stdio:['ignore','pipe','ignore']})
    child.stdout.setEncoding('utf8');child.stdout.on('data',s=>{if(s.includes('updated'))notifyClients()})
    child.on('error',()=>{});child.once('close',()=>{child=null;if(!closed){restart=setTimeout(launch,4000);restart.unref?.()}})
   };launch();return()=>{closed=true;clearTimeout(restart);child?.kill()}
@@ -789,6 +829,7 @@ export function apply(ctx,config={}){
     if(!command||typeof command!=='object'||Array.isArray(command))return send(400,{error:'invalid'})
    }finally{receiving--}
    const {op,since}=command
+   if(!dataFolder&&!(op==='runtime'&&command.action==='system.setup'))return send(422,{ok:false,error:'profile_not_selected'})
    if(pending>=6&&op!=='pulse')return send(429,{error:'busy'})
    if(op==='runtime_model'){
     pending++;const ctrl=new AbortController(),close=()=>{if(!res.writableEnded)ctrl.abort()}
@@ -805,10 +846,10 @@ export function apply(ctx,config={}){
      const closed=()=>{if(!res.writableEnded)controller.abort()}
      if(op==='voice_ai')res.once('close',closed)
      let result
-     try{result=op==='voice_ai'?await lectureModel(lectureLLM||ctx.get?.('llm'),request,controller.signal,enqueue):await mediaOperation(request)}
+     try{result=op==='voice_ai'?await lectureModel(lectureLLM||ctx.get?.('llm'),request,controller.signal,enqueue):await mediaOperation(request,enqueue)}
      finally{res.off('close',closed)}
      return send(200,result)
-    }catch(e){return send(200,{error:['busy','invalid_answer','no_model'].includes(e.message)?e.message:op!=='voice_ai'?'failed':/401|403|unauthorized|authentication/i.test(e.message)?'auth':/402|balance|quota/i.test(e.message)?'quota':/timeout|aborted/i.test(e.message)?'timeout':'network'})}
+    }catch(e){return send(200,{error:['busy','invalid_answer','no_model','resource_busy','model_asset_unverified','asset_verification_required','asset_changed_review_again','asset_digest_mismatch','adapter_required:ffmpeg'].includes(e.message)?e.message:op!=='voice_ai'?'failed':/401|403|unauthorized|authentication/i.test(e.message)?'auth':/402|balance|quota/i.test(e.message)?'quota':/timeout|aborted/i.test(e.message)?'timeout':'network'})}
     finally{pending--}
    }
    if(op==='slides_studio'){
@@ -817,7 +858,7 @@ export function apply(ctx,config={}){
     catch(e){return send(422,{error:e.message})}
     finally{pending--}
    }
-   if(op==='tiny_live')return await tinySession(command,send)
+   if(op==='tiny_live')return await tinySession(command,send,enqueue)
    if(op==='system_audio')return await systemAudio(command,send)
    if(op==='pulse'){if(since===serial&&subscribers.size<4){await new Promise(resolve=>{function finish(){clearTimeout(timer);subscribers.delete(finish);res.off('close',finish);resolve()}const timer=setTimeout(finish,2300);subscribers.add(finish);res.once('close',finish)});if(res.destroyed)return}if(!linked){linked=true;marker('client-connected')}return send(200,{ok:true,value:serial})}
    if(!['sync','read','search','status','asset','retrieve','calendar','runtime','project','telegram','author','browser','assessment'].includes(op))return send(400,{error:'operation'})

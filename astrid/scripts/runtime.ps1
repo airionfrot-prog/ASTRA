@@ -1,4 +1,3 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot/..
-$py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"
-if (!(Test-Path $py)) { $py = 'python' }
+$py = if ($env:ASTRID_PYTHON) { $env:ASTRID_PYTHON } else { 'python' }

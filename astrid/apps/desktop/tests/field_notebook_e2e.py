@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp:
    p.get_by_label('Поиск в PDF',exact=True).fill('geometry');get('Найти в документе').click();get('Совпадение · с. 2').click()
    p.wait_for_function("""document.querySelector('astrid-field').shadowRoot.querySelector('textarea[aria-label="Текст страницы"]')?.value.includes('geometry')""")
    p.get_by_label('Текст аннотации PDF',exact=True).fill('Схема для семинара');get('Добавить закладку').click();get('С. 2 · Схема для семинара').wait_for()
-   get('В контекст агента').click();p.get_by_text('Переданы страница',exact=False).wait_for();shot('08-workspace-pdf')
+   p.once('dialog',lambda a:a.accept());get('В контекст агента').click();p.get_by_text('Переданы страница',exact=False).wait_for();shot('08-workspace-pdf')
    p.get_by_label('Подпись фрагмента PDF').fill('Фрагмент контрольной страницы');p.get_by_label('Справа %').fill('50');get('Сохранить фрагмент для OCR').click();p.get_by_text('Сохранено в общей базе, страница 2.',exact=True).wait_for();get('Запросить OCR фрагмента').click();p.get_by_text('Поручение OCR:',exact=False).wait_for()
    get('HTML').click();p.get_by_label('Исходный HTML').fill('<h1>Проверенный конспект</h1><script>window.bad=true</script>');get('Предпросмотр HTML').click();assert p.get_by_label('Безопасный предпросмотр HTML').inner_text()=='Проверенный конспект';assert not p.evaluate('window.bad===true')
    get('Сохранить версию HTML').click();get('Конспект').last.wait_for();get('Схемы').click();p.get_by_label('Фигура',exact=True).select_option('Прямоугольник');board=p.get_by_role('img',name='Поле схемы');board.scroll_into_view_if_needed();box=board.bounding_box();x,y=box['x']+10,box['y']+10;p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+100,y+60);p.mouse.up()

@@ -6,7 +6,7 @@ from core.adapters.storage import profile
 from core.application.runtime import handle
 from core.application.library import asset,PART
 from core.application.runtime_media import tiny_ready
-@unittest.skipUnless(tiny_ready() and os.getenv('ASTRID_QA_RUSSIAN_WAV'),'set verified local TinyASR and a synthetic Russian PCM WAV')
+@unittest.skipUnless(tiny_ready() and os.getenv('ASTRID_QA_RUSSIAN_WAV') and os.getenv('ASTRID_QA_TINYASR_BATCH_HASHES'),'set verified local TinyASR and a synthetic Russian PCM WAV')
 class Speech(unittest.TestCase):
  def test_original_to_utf8_timestamped_source(self):
   p=Path(os.environ['ASTRID_QA_RUSSIAN_WAV']);raw=p.read_bytes();sha=hashlib.sha256(raw).hexdigest()
@@ -15,6 +15,7 @@ class Speech(unittest.TestCase):
    f=Path(d)
    with profile(f) as db:
     def call(a,**q):return handle(db,f,dict(action=a,requestId=str(uuid4()),**q))
+    self.assertTrue(call('model.assets.verify',assetId='tinyasr-batch',expected=json.loads(os.environ['ASTRID_QA_TINYASR_BATCH_HASHES']),confirm='verify-local-model-assets')['verified'])
     for pos in range(0,len(raw),PART):
      asset(db,dict(action='put',ref='media:fixture',mime='audio/wav',digest=sha,size=len(raw),part=pos//PART,data=base64.b64encode(raw[pos:pos+PART]).decode()))
     asset(db,dict(action='finish',ref='media:fixture',digest=sha))

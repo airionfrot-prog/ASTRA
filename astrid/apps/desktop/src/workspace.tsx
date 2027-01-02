@@ -24,10 +24,13 @@ export const sections=[
  ['Система','Модели','Исполнители, память и расходы'],
  ['Система','Настройки','Интерфейс и резервные копии'],
  ['Органайзер','Доска работы','Проекты, зависимости и цели'],
- ['Мастерская','Полевой журнал','Запись, фото и источники']
+ ['Мастерская','Полевой журнал','Запись, фото и источники'],
+ ['Мастерская','Файлы и веб','Общая библиотека и изолированный браузер'],
+ ['Мастерская','Разработка','Код, история версий и изолированная сборка'],
+ ['Память','Общая память','Поиск, происхождение, версии и связи']
 ]
 export type Props={
- section:string,profile:string,today:string,lessons:string[][],files:EntryFile[],
+ section:string,profile:string,agentPrompt?:string,today:string,lessons:string[][],files:EntryFile[],
  open:(name:string)=>void,save:(item:EntryFile)=>Promise<void>,program:(id:number)=>void,
  calendar:()=>void,study:()=>void,upload:()=>void,motion:boolean,animate:(v:boolean)=>void
 }
@@ -76,7 +79,18 @@ export function Workspace(props:Props){
    <div className="wsHead"><div><h1>{section}</h1></div>
     <button className="wsQuiet" onClick={()=>open('Обзор')}>На обзор</button></div>
    {notice&&<div className="wsNotice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
-   {section==='Доска работы'?<FieldWorkbench profile={profile} screen="Органайзер"/>:section==='Полевой журнал'?<FieldWorkbench profile={profile}/>:section==='Дисциплины'?<Subjects {...panel}/>:section==='План дня'?<Plan {...panel}/>:
+   {section==='Доска работы'?<FieldWorkbench profile={profile} screen="Органайзер"/>:section==='Полевой журнал'?<FieldWorkbench profile={profile}/>:
+   section==='Запись'?<FieldWorkbench profile={profile} screen="Запись"/>:
+   section==='Астрид'?<><FieldWorkbench profile={profile} screen="Поручения" focus="omnichat" prompt={props.agentPrompt}/><details className="sheet"><summary>Локальные черновики поручений (без исполнения)</summary><Studio {...panel}/></details></>:
+   section==='Документы'?<><FieldWorkbench profile={profile} screen="Мастерская" workMode="Создание Office"/><details className="sheet"><summary>Локальный редактор текста и HTML</summary><Studio {...panel}/></details></>:
+   section==='Общая память'?<FieldWorkbench profile={profile} screen="Память"/>:
+   section==='Файлы и веб'?<FieldWorkbench profile={profile} screen="Мастерская" workMode="Файлы и веб"/>:
+   section==='Разработка'?<FieldWorkbench profile={profile} screen="Мастерская" workMode="Код"/>:
+   section==='Курсориум'||section==='Входящие'?<><FieldWorkbench profile={profile} screen="Система" focus={section==='Курсориум'?'course':'telegram'}/><details className="sheet"><summary>Ручной захват текста</summary><Studio {...panel}/></details></>:
+   section==='Дисциплины'?<><FieldWorkbench profile={profile} screen="Учёба"/><details className="sheet"><summary>Локальные требования по предметам</summary><button onClick={props.study}>Локальные карточки и словарь</button><Subjects {...panel}/></details></>:
+   section==='Подготовка'?<><FieldWorkbench profile={profile} screen="Учёба"/><details className="sheet"><summary>Старый локальный банк вопросов</summary><Studio {...panel}/></details></>:
+   section==='Доска'?<><FieldWorkbench profile={profile} screen="Мастерская" workMode="Схемы"/><details className="sheet"><summary>Локальные рукописные пометки</summary><Studio {...panel}/></details></>:
+   section==='План дня'?<Plan {...panel}/>:
    section==='Активность'?<><FieldWorkbench profile={profile} screen="Поручения"/>
     <Switch items={['Все','Черновик','Отложено','Отменено','Журнал']} value={filter} set={setFilter}/>
     {filter==='Журнал'?logs.length?logs.map((l,i)=><p className="wsLine" key={i}>{l}</p>):<p className="blank">Действий пока нет</p>:<>
@@ -144,35 +158,15 @@ function Plan({profile,lessons,calendar,today}:PanelProps){
   </div>
  </div>
 }
-function Settings({section,profile,motion,animate,open,files,upload}:PanelProps){
- const [config,put]=local<Record<string,string>>('preferences-'+profile,{})
+function Settings({section,profile,motion,animate,files}:PanelProps){
  const [status,notify]=useState('')
- const [device,select]=useState('Телефон')
- const save=(k:string,v:string)=>put({...config,[k]:v})
- const checks=(options:string[])=>options.map(k=><label key={k} className="wsLine">{k}<input type="checkbox" checked={config[k]==='1'} onChange={e=>save(k,e.target.checked?'1':'0')}/></label>)
- if(section==='Настройки')return <div className="wsCols">
-  <div className="sheet"><h2>Рабочее место</h2><label className="wsLine">Анимация интерфейса<input type="checkbox" checked={motion} onChange={e=>animate(e.target.checked)}/></label>
-   <p>Профиль · {profile==='review'?'Проверка':'Демо'} · Москва</p>
-   <button onClick={()=>open('Подключения')}>Устройства</button><button onClick={()=>open('Разрешения')}>Доступ</button></div>
-  <div className="sheet"><h2>Хранение</h2><p>Копия ядра содержит календарь, материалы занятий и карточки. Отдельные файлы клиента хранятся в этом профиле WebView.</p>
+ const focus=section==='Модели'?'models':section==='Разрешения'?'privacy':section==='Подключения'?'devices':'setup'
+ return <>
+  <FieldWorkbench profile={profile} screen="Система" focus={focus}/>
+  {section==='Настройки'&&<details className="sheet"><summary>Интерфейс и прежние локальные заметки</summary><label className="wsLine">Анимация интерфейса<input type="checkbox" checked={motion} onChange={e=>animate(e.target.checked)}/></label>
+   <p>Профиль {profile==='review'?'проверки':'локального приложения'}. Резервная копия SQLite не включает локальные файлы WebView: для них используйте экспорт журнала выше.</p>
    <button className="primary" onClick={async()=>{try{const r=await invoke<{backup:string,error?:string}>('calendar',{request:{action:'backup',date:''}});notify(r.error||'Копия · '+r.backup)}catch{notify('Не удалось создать копию')}}}>Создать копию ядра</button>
    <button onClick={()=>download('astrid-notes.json',JSON.stringify(files.map(({blob,...f})=>f),null,2),'application/json')}>Экспорт заметок и меток без медиа</button>
-   <details><summary>Как восстановить базу</summary><p>Закройте приложение. Сохраните текущую calendar.sqlite отдельно. В папке профиля скопируйте выбранную резервную копию как calendar.sqlite и откройте приложение.</p></details>
-   <p role="status">{status}</p></div></div>
- if(section==='Подключения')return <>
-  <Switch items={['Телефон','Планшет','Часы','Ноутбук','Домашняя сеть']} value={device} set={select}/>
-  <div className="wsCols"><div className="sheet"><small>Не подключено</small><h2>{device}</h2><p>{device==='Часы'?'Ближайшая пара, напоминания и быстрые команды':device==='Домашняя сеть'?'Локальная сеть, VPN и пробуждение компьютера':device==='Планшет'?'Стилус, лекции и рукописные слои':'Передача материалов и доступ без сети'}</p>
-    <button disabled>Связать устройство</button><button className="primary" onClick={upload}>Выбрать локальный файл</button></div>
-   <div className="sheet"><h2>Синхронизация</h2><small>Профиль подключения · черновик</small>{checks(['Календарь','Карточки','Конспекты','Записи лекций'].map(k=>device+' · '+k))}
-    <p>Служба синхронизации не подключена. Передачи и конфликты версий пока недоступны.</p></div></div></>
- if(section==='Разрешения')return <div className="wsCols">
-  <div className="sheet"><h2>Профиль доступа</h2><p>Черновик политики. Изменения не выдают реальных прав.</p>
-   {['Файлы','Микрофон','Браузер','Публикация','Плоттер'].map(k=><label className="wsLine" key={k}>{k}<select value={config[k]||'Запретить'} onChange={e=>save(k,e.target.value)}><option>Запретить</option><option>Спрашивать</option></select></label>)}</div>
-  <div className="sheet"><h2>На подтверждении</h2><p>Нет запросов от подключённых исполнителей.</p><button onClick={()=>open('Активность')}>Открыть журнал</button></div></div>
- return <div className="wsCols"><div className="sheet"><small>Черновик маршрута</small><h2>Исполнитель</h2>
-  {['DeepSeek Harness','DeepSeek Flash','ChatGPT','Локальная модель'].map(name=><label className="wsLine" key={name}>{name}<input type="radio" name="model" checked={config.model===name} onChange={()=>save('model',name)}/></label>)}
-  <p>Шлюз не подключён. Вызовы моделей не выполняются.</p></div>
-  <div className="sheet"><h2>Бюджет и память</h2><label>Лимит расходов в месяц, ₽<input type="number" min="0" value={config.budget||'0'} onChange={e=>save('budget',e.target.value)}/></label>
-   {checks(['Запрашивать согласие на расходы','Изолировать проекты'])}
-   <label>Контекст проекта<textarea value={config.memory||''} onChange={e=>save('memory',e.target.value)}/></label></div></div>
+   <p role="status">{status}</p></details>}
+ </>
 }

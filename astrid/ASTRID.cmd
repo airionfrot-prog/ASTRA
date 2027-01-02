@@ -3,8 +3,12 @@ setlocal
 cd /d "%~dp0"
 set "PATH=%ProgramFiles%\nodejs;%USERPROFILE%\.cargo\bin;%PATH%"
 if exist "%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe" set "PATH=%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin;%PATH%"
-set "ASTRID_PYTHON=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-if not exist "%ASTRID_PYTHON%" set "ASTRID_PYTHON=python.exe"
+if not defined ASTRID_PYTHON set "ASTRID_PYTHON=python.exe"
+if /i "%~1"=="doctor" (
+ "%ASTRID_PYTHON%" scripts\doctor.py --target desktop
+ if errorlevel 1 exit /b 1
+ exit /b 0
+)
 echo Checking environment and building ASTRID. See build.log for progress.
 call :build "%~1" >build.log 2>&1
 if errorlevel 1 (
@@ -13,9 +17,11 @@ if errorlevel 1 (
  exit /b 1
 )
 if /i "%~1"=="check" exit /b 0
-"apps\desktop\src-tauri\target\release\astrid.exe"
+cd /d "%~dp0"
+call "%~dp0Start-ASTRID.cmd"
 exit /b %errorlevel%
 :build
+"%ASTRID_PYTHON%" scripts\doctor.py --target desktop --strict || exit /b 1
 node -v || exit /b 1
 call npm.cmd -v || exit /b 1
 cargo -V || exit /b 1

@@ -39,6 +39,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
  const [page,go]=useState(0)
  const [filter,filterBy]=useState('')
  const [query,write]=useState('')
+ const [agentPrompt,setAgentPrompt]=useState('')
  const [hits,showHits]=useState<Hit[]>([])
  const [files,update]=useState<EntryFile[]>([])
  const [count,total]=useState(0)
@@ -105,7 +106,9 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
    switch(target){
     case 'assistant':route('Астрид');break;
     case 'calendar':calendar();break;
-    case 'study':study();break;
+    case 'study':route('Дисциплины');break;
+    case 'memory':route('Общая память');break;
+    case 'projects':route('Доска работы');break;
     case 'files':select(1);break;
     case 'queue':select(2);break;
     case 'browser':select(3);break;
@@ -116,7 +119,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
    }
  }
  useEffect(()=>{if(initialQuery?.trim())select(1,'',initialQuery.trim());else if(initialRoute&&initialRoute!=='home')navigate(initialRoute)},[])
- const active:FridRoute=section==='Плоттер'?'plotter':page===1?'files':page===2?'queue':page===3?'browser':page===4?'programs':page===5?(area==='Астрид'?'assistant':area==='Настройки'?'settings':'programs'):'home'
+ const active:FridRoute=section==='Плоттер'?'plotter':page===1?'files':page===2?'queue':page===3?'browser':page===4?'programs':page===5?(area==='Астрид'?'assistant':area==='Дисциплины'||area==='Подготовка'?'study':area==='Общая память'?'memory':area==='Доска работы'?'projects':['Настройки','Модели','Разрешения','Подключения'].includes(area)?'settings':'programs'):'home'
  const heading=page===5?area:page===1?'Материалы':page===2?'Очередь на сегодня':page===3?'Веб-закладки':page===4?'Программы':'Рабочий стол'
  function submitSearch(){const q=query.trim().toLowerCase();if(!q)return
    const m=modules.findIndex((x,i)=>i!==11&&(x[1].toLowerCase()===q||x[0].toLowerCase()===q))
@@ -127,12 +130,12 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
    actions={<button className="frid-utility" title="Импорт локального файла" onClick={()=>load()}><Glyph name="clip"/> <span>Импорт</span></button>}>
  <div className={'station frid-station'+(motion?' moving':'')}>
   <div className="stationBody">
-   {page===5&&<Workspace key={area} profile={profile} section={area} today={today} files={files} lessons={lessons}
+   {page===5&&<Workspace key={area} profile={profile} section={area} agentPrompt={area==='Астрид'?agentPrompt:''} today={today} files={files} lessons={lessons}
      save={async item=>update(await shelf(profile,item))} open={route} calendar={calendar} study={study} upload={()=>load()}
      motion={motion} animate={v=>{animate(v);localStorage.setItem('motion',v?'on':'off')}}
      program={open}/>}
-   {page===0&&<div className="field-quick"><button onClick={()=>route('Полевой журнал')}>Полевой журнал</button></div>}
-   {page===0&&<FridHome query={query} changeQuery={write} submit={submitSearch} attach={()=>load()} assistant={()=>route('Астрид')} recent={recent[0]}/>}
+   {page===0&&<div className="field-quick"><button onClick={()=>route('Полевой журнал')}>Полевой журнал</button><button onClick={()=>route('Настройки')}>Проверка рабочего места</button></div>}
+   {page===0&&<FridHome query={query} changeQuery={write} submit={submitSearch} attach={()=>load()} assistant={()=>{setAgentPrompt(query.trim().slice(0,12000));route('Астрид')}} recent={recent[0]}/>}
    {page===0&&<CompanionBrief route={route} calendar={calendar} profile={profile}/>}
    {error&&<div role="alert">{error}</div>}
    {page===4&&<div className="launcher">
@@ -164,8 +167,8 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
     {page===0&&<button className="allModules" aria-expanded={all} onClick={()=>expand(!all)}>{all?'Свернуть':'Показать все модули'}</button>}
    </>}
    {page===0&&<><div className="lineTitle recent"><small>Последние материалы</small><button onClick={()=>select(1)}>Все файлы</button></div>{renderFiles(4)}</>}
-   {page===1&&<div className="wsLinks">{['Документы','Запись','Доска','Сравнение','Входящие'].map(n=><button key={n} onClick={()=>route(n)}>{n}</button>)}</div>}
-   {page===3&&<div className="wsLinks"><button onClick={()=>route('Курсориум')}>Курсориум</button><button onClick={()=>route('Входящие')}>Входящие</button></div>}
+   {page===1&&<div className="wsLinks">{['Общая память','Файлы и веб','Документы','Запись','Доска','Сравнение','Входящие'].map(n=><button key={n} onClick={()=>route(n)}>{n}</button>)}</div>}
+   {page===3&&<div className="wsLinks"><button onClick={()=>route('Файлы и веб')}>Изолированный браузер и файлы</button><button onClick={()=>route('Курсориум')}>Курсориум</button><button onClick={()=>route('Входящие')}>Входящие</button></div>}
    {(page===1||page===3)&&<>
     <div className="pageLead"><h1>{page===3?'Веб-закладки':'Файлы'}</h1>
      <button className="primary" onClick={()=>page===3?popup('Новая ссылка',fresh('link')):filter==='audio'?add(1):filter==='image'?add(2):load()}>{page===3?'+ Ссылка':'+ Файл'}</button>
@@ -188,7 +191,7 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
    popup(f.name,{...fresh(kind),name:f.name,blob:f,text:kind==='note'?await f.text():''})
    }catch(e){warn('Не удалось открыть файл: '+String(e))}
   }}/>
-  <dialog ref={dialog} className="reader hubDialog" aria-label={section} onClose={()=>{editFile(undefined);title('')}}>
+  <dialog ref={dialog} className="reader hubDialog" aria-label={section} onClose={()=>{if(!dialog.current?.open){editFile(undefined);title('')}}}>
     <button className="close" aria-label="Закрыть" onClick={()=>dialog.current?.close()}>×</button><h2>{section}</h2>
     {edit?<MediaDesk key={edit.id} file={edit} close={()=>dialog.current?.close()} save={async f=>{update(await shelf(profile,f));write('')}}/>:
      section==='Задачи'?<><p>Задачи объединены с календарём.</p><button className="primary" onClick={()=>{dialog.current?.close();calendar()}}>Открыть задачи</button></>:
@@ -203,8 +206,8 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
 
 const families=[
  {title:'Учёба',items:[0,1,2,3,10,14,12,6,15]},
- {title:'Планирование',items:[4,7,13,8]},
- {title:'Создание',items:[16,17,18,5,27]},
- {title:'Источники',items:[9,21,22]},
+ {title:'Планирование',items:[4,7,13,8,27]},
+ {title:'Создание',items:[16,17,18,5,28,29,30]},
+ {title:'Источники',items:[9,21,22,31]},
  {title:'Система',items:[19,20,23,24,25,26]}
 ]

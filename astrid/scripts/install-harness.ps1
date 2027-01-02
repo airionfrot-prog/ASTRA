@@ -1,10 +1,11 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateNotNullOrEmpty()][string]$Profile='desktop',[switch]$Launch)
+param([ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')][string]$Profile='desktop',[switch]$Launch)
 $ErrorActionPreference='Stop'
 $Repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Root=Join-Path $Repo 'astrid'
 if (!(Get-Command dsh -ErrorAction SilentlyContinue)) { throw 'Установите официальный DeepSeek Harness и убедитесь, что команда dsh доступна.' }
 if (!(Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw 'Установите Node.js с npm.' }
+if (!$env:ASTRID_DATA_DIR -or $env:ASTRID_DATA_DIR -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+\\)') { throw 'Сперва явно задайте ASTRID_DATA_DIR абсолютным путём к выбранной базе для этого DSH-профиля. Старый профиль не выбирается автоматически.' }
 $env:ASTRID_ROOT=$Root
 $env:ASTRID_GENOFFICE_ROOT=Join-Path $Repo 'genoffice'
 # Do not reset a profile, replace user databases, or hardcode the original author's paths.

@@ -22,6 +22,13 @@ def acquire(folder,name,seconds):
         c.execute('BEGIN IMMEDIATE');c.execute('DELETE FROM slot WHERE until<=?',(time.time(),))
         if c.execute('SELECT 1 FROM slot').fetchone():stop('resource_busy')
         token=str(uuid4());c.execute('INSERT INTO slot VALUES(1,?,?,?)',(token,name,time.time()+seconds));return token
+def renew(folder,token,seconds):
+    seconds=integer(seconds,1,700)
+    if folder is None:return token=='nonpersistent'
+    with closing(connect(folder)) as c,c:
+        c.execute('BEGIN IMMEDIATE')
+        nowt=time.time();r=c.execute('UPDATE slot SET until=? WHERE owner=? AND until>?',(nowt+seconds,token,nowt))
+        return r.rowcount==1
 def release(folder,token):
     if folder is None:return
     with closing(connect(folder)) as c,c:c.execute('DELETE FROM slot WHERE owner=?',(token,))

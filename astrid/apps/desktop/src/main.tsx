@@ -143,7 +143,7 @@ function App(){
    {entry.editable&&<Schedule mode="move"  entry={entry} {...scheduleProps}/>}
    {entry.editable&&entry.recurring&&<Schedule mode="skip" entry={entry} {...scheduleProps}/>}
  </div>}
- {detail&&expanded===detail[3]&&<Materials lesson={detail[3]}/>}</details>})}
+ {detail&&expanded===detail[3]&&<Materials lesson={detail[3]} profile={view.previewProfile?'review':'demo'}/>}</details>})}
  </div>
  {view.studyBlocks&&view.studyBlocks.length>0&&<section className="study-blocks" aria-label="Блоки повторения">
    <div className="study-blocks-head"><small>Повторение</small>

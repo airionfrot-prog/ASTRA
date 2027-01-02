@@ -132,12 +132,13 @@ def dispatch(db, folder, request):
 
 
 def serve(folder):
+    os.environ['ASTRID_HOST_KIND']='desktop'
     from threading import Event,Thread
     from core.api.runtime_worker import iteration
     closed=Event()
     def background():
         while not closed.wait(2):
-            try:iteration(folder)
+            try:iteration(folder,mode='desktop-thread')
             except (OSError,sqlite3.Error,RuntimeError,ValueError):pass
     worker=Thread(target=background,name='astrid-local-scheduler',daemon=True);worker.start()
     try:
@@ -162,6 +163,16 @@ def serve(folder):
         closed.set()
 
 
+def select_startup_profile():
+    raw=os.environ.get('ASTRID_DATA_DIR','');review=os.getenv('ASTRID_REVIEW')=='1'
+    if raw:
+        p=Path(raw).expanduser()
+        if review or not p.is_absolute():raise RuntimeProblem('profile_selection_invalid')
+        return p.resolve()
+    return ROOT / ('.demo/review' if review else '.demo')
+
 if __name__ == '__main__':
-    folder = Path(os.environ['ASTRID_DATA_DIR']).expanduser().resolve() if os.environ.get('ASTRID_DATA_DIR') else ROOT / ('.demo/review' if os.getenv('ASTRID_REVIEW') == '1' else '.demo')
+    try:folder=select_startup_profile()
+    except RuntimeProblem:
+        print('ASTRID: choose one explicit absolute profile or review mode',file=sys.stderr);raise SystemExit(2)
     serve(folder)
