@@ -41,6 +41,11 @@ class Relay:
         if not self.conversation:raise ValueError('no conversation published')
         from core.application.runtime_conversation import remote
         with profile(self.folder) as db:return remote(db,self.conversation,request)
+    def runs(self,request=None):
+        self.check_time()
+        if not self.conversation:raise ValueError('no conversation published')
+        from core.application.runtime_conversation import remote_runs
+        with profile(self.folder) as db:return remote_runs(db,self.conversation,request)
     def check_time(self):
         if time.monotonic()>self.end:raise ValueError('session expired')
     def put(self,digest,mime,size,stream):
@@ -125,6 +130,10 @@ def handler(relay):
             return True
         def do_GET(self):
             if not self.auth():return
+            if self.path=='/v1/conversation/runs':
+                try:return self.reply(200,relay.runs())
+                except (RuntimeProblem,ValueError):return self.reply(403,{'error':'conversation_not_shared'})
+                except (OSError,RuntimeError):return self.reply(503,{'error':'storage_unavailable'})
             if self.path=='/v1/conversation':
                 try:return self.reply(200,relay.talk())
                 except (RuntimeProblem,ValueError):return self.reply(403,{'error':'conversation_not_shared'})
@@ -139,6 +148,10 @@ def handler(relay):
             try:
                 if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length') or [])!=1:raise ValueError('length required')
                 n=int(self.headers['Content-Length'])
+                if self.path=='/v1/conversation/run':
+                    if not 0<n<=4000 or self.headers.get_content_type()!='application/json':return self.reply(400,{'error':'run_not_accepted'})
+                    try:return self.reply(200,relay.runs(json.loads(self.rfile.read(n))))
+                    except (ValueError,TypeError,KeyError,AttributeError,RuntimeProblem,OverflowError):return self.reply(403,{'error':'run_scope_denied'})
                 if self.path=='/v1/conversation/turn':
                     if not 0<n<=60000 or self.headers.get_content_type()!='application/json':return self.reply(400,{'error':'turn_not_accepted'})
                     try:

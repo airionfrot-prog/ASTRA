@@ -27,7 +27,7 @@ def session(db,i,remote=False):
     if not e or e['kind']!='Conversation' or not s:stop('session_not_found')
     private=sensitive(db,i)
     if remote and (private or not s['shared']):stop('session_not_shared')
-    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'],planMode=bool(s.get('planMode',False) and not private),context={k:v for k,v in windows.summary(db,i).items() if k in ('bound','available','shareWithCompanion')})
+    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'],planMode=bool(s.get('planMode',False) and not private),remoteRunControl=bool(s.get('remoteRunControl',False) and s['shared'] and not private),context={k:v for k,v in windows.summary(db,i).items() if k in ('bound','available','shareWithCompanion')})
 def begin(db,q):
     rid=txt(q.get('requestId'),256,True);key='voice:begin:'+hashlib.sha256(rid.encode()).hexdigest()
     title=txt(q.get('title'),200,True);provider=txt(q.get('provider'),100,True);cap=q.get('capability','chat')
@@ -95,7 +95,7 @@ def list_turns(db,s,limit=20,remote=False):
 def revoke(db,i,all_turns=False):
     cfg=state(db,'voice:session:'+i)
     if not cfg:return
-    cfg['shared']=False;put(db,'voice:session:'+i,cfg);windows.revoke_context(db,i,all_turns)
+    cfg['shared']=False;cfg['remoteRunControl']=False;put(db,'voice:session:'+i,cfg);windows.revoke_context(db,i,all_turns)
     for key,t in turn_rows(db,i):
         if (all_turns or t['source']=='mobile') and t['status'] in ('queued','running'):
             fail(db,key,t,'session_unavailable' if all_turns else 'sharing_revoked')
@@ -116,6 +116,52 @@ def share(db,q):
     if not want:revoke(db,i)
     event(db,'voice.session.shared' if want else 'voice.session.revoked',i)
     return {'session':session(db,i)}
+def control_grant(db,q):
+    s=session(db,q.get('sessionId'));want=flag(q.get('enabled'))
+    if want and (not s['shared'] or s['private'] or q.get('confirm')!='allow-current-session-run-control'):stop('confirmation_required')
+    rid=txt(q.get('requestId'),256,True);k='voice:run-grant:'+hashlib.sha256(rid.encode()).hexdigest();req={'id':s['id'],'enabled':want}
+    old=state(db,k)
+    if old:
+        if old!=req:stop('request_conflict')
+        return {'session':session(db,s['id'])}
+    cfg=state(db,'voice:session:'+s['id']);cfg['remoteRunControl']=want;put(db,'voice:session:'+s['id'],cfg);put(db,k,req)
+    event(db,'voice.run-control.changed',s['id'],{'enabled':want});return {'session':session(db,s['id'])}
+
+def cancel_turn(db,s,q,remote=False):
+    tid=uuid(q.get('turnId'));k='voice:turn:'+s['id']+':'+tid;t=state(db,k)
+    if not t:stop('turn_not_found')
+    if remote and t['source']!='mobile':stop('turn_scope_denied')
+    if t['status']=='error' and t.get('error')=='cancelled':return {'turn':public_turn(t,db,remote)}
+    if t['status'] not in ('running','queued'):stop('invalid_transition')
+    fail(db,k,t,'cancelled');event(db,'voice.turn.cancelled',s['id']);return {'turn':public_turn(state(db,k),db,remote)}
+
+def scoped_plans(db,s,remote=False):
+    from core.application.runtime_plan import get,source_scope_valid
+    out=[]
+    for _,t in turn_rows(db,s['id']):
+        p=t.get('planDraft',{})
+        if p.get('state')!='accepted' or not p.get('planId') or not visible_context(db,t,remote):continue
+        try:item=get(db,p['planId'])
+        except ValueError:continue
+        if not source_scope_valid(db,item):continue
+        # No plan arguments, outputs, source references or arbitrary run IDs.
+        out.append(dict(id=item['id'],turnId=t['id'],state=item['state'],title=item['title'],steps=[dict(tool=x['tool'],state=x['state']) for x in item['steps']],remoteControl=s['remoteRunControl']))
+    return out[-50:]
+
+def control_plan(db,s,q,remote=False):
+    if remote and not s['remoteRunControl']:stop('run_control_not_authorized')
+    pid=uuid(q.get('planId'));cmd=q.get('command')
+    if cmd not in ('pause','resume','cancel'):stop('invalid_transition')
+    if not any(x['id']==pid for x in scoped_plans(db,s,remote)):stop('plan_scope_denied')
+    rid=txt(q.get('requestId'),256,True);k='voice:run-control:'+hashlib.sha256(rid.encode()).hexdigest();req=dict(sessionId=s['id'],planId=pid,command=cmd,remote=remote)
+    old=state(db,k)
+    if old:
+        if old!=req:stop('request_conflict')
+    else:
+        from core.application.runtime_plan import control
+        control(db,{'id':pid,'command':cmd});put(db,k,req)
+    return {'plan':next(x for x in scoped_plans(db,s,remote) if x['id']==pid)}
+
 def owner(db,q):
     a=q['action']
     if a=='voice.session.begin':return begin(db,q)
@@ -126,6 +172,7 @@ def owner(db,q):
             if native(db,i,True):xs.append(session(db,i))
         return {'items':sorted(xs,key=lambda s:s['created'],reverse=True)}
     if a=='voice.session.share':return share(db,q)
+    if a=='voice.session.runControl':return control_grant(db,q)
     if a=='voice.session.planMode':
         from core.application.runtime_voice_plans import mode
         return mode(db,q)
@@ -138,6 +185,9 @@ def owner(db,q):
         if s['private']:stop('private_model_session_denied')
         return {'context':windows.bind(db,s['id'],q),'session':session(db,s['id'])}
     s=session(db,q.get('sessionId'))
+    if a=='voice.turn.cancel':return cancel_turn(db,s,q)
+    if a=='voice.run.list':return {'items':scoped_plans(db,s)}
+    if a=='voice.run.control':return control_plan(db,s,q)
     if a=='voice.turn.list':return {'items':list_turns(db,s,integer(q.get('limit',20),1,50))}
     if a=='voice.turn.get':
         t=state(db,'voice:turn:'+s['id']+':'+uuid(q.get('turnId')))
@@ -151,6 +201,16 @@ def remote(db,i,request=None):
         if request is None:return {'session':s,'items':list_turns(db,s,remote=True)}
         if not isinstance(request,dict) or not {'clientTurnId','text'}<=set(request) or set(request)-{'clientTurnId','text','useContext','intent'}:stop('invalid')
         return submit(db,{**request,'sessionId':s['id']},True)
+def remote_runs(db,i,request=None):
+    with db:
+        db.execute('BEGIN IMMEDIATE');s=session(db,i,True)
+        if request is None:return {'items':scoped_plans(db,s,True) if s['remoteRunControl'] else [],'remoteControl':s['remoteRunControl']}
+        if not isinstance(request,dict):stop('invalid')
+        if set(request)=={'turnId','command'} and request['command']=='cancel':
+            if not s['remoteRunControl']:stop('run_control_not_authorized')
+            return cancel_turn(db,s,request,True)
+        if set(request)!={'planId','command','requestId'}:stop('invalid')
+        return control_plan(db,s,request,True)
 def blocked(db,t):
     e=native(db,t['sessionId'],True);cfg=state(db,'voice:session:'+t['sessionId'])
     return not e or not cfg or sensitive(db,t['sessionId']) or (t['source']=='mobile' and not cfg['shared']) or (t.get('intent')=='plan' and not cfg.get('planMode'))

@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='astrid-frid-ui-') as tmp:
    with p.expect_download() as d:p.get_by_role('button',name='Экспорт заметок и меток без медиа').click()
    assert d.value.suggested_filename=='astrid-notes.json'
    screen('settings')
-   go('Плоттер');modal=p.locator('dialog[open]');modal.get_by_label('Надпись').fill('QA проверка')
+   go('Плоттер');p.get_by_text('Прежний SVG-макет',exact=True).click();p.get_by_role('button',name='Открыть прежний SVG-макет').click();modal=p.locator('dialog[open]');modal.get_by_label('Надпись').fill('QA проверка')
    with p.expect_download() as d:modal.get_by_role('button',name='Скачать SVG',exact=False).click()
    assert d.value.suggested_filename=='ASTRID-A4.svg';screen('plotter');close(modal)
    go('Программы');p.get_by_role('heading',name='Программы').wait_for();screen('programs')

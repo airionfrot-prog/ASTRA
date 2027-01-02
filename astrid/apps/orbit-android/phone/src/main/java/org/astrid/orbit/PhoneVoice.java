@@ -14,7 +14,7 @@ import org.json.*;
 final class PhoneVoice {
  final Phone p; VoiceLink link;static volatile VoiceLink watchLink=null;
  boolean busy=false,listening=false,approval=false,offline=false,error=false,searching=false; final Set<String> seenResults=new HashSet<>();
- String message="Сеанс не выбран";JSONArray items=new JSONArray();SpeechRecognizer recognizer;
+ String message="Сеанс не выбран";JSONArray items=new JSONArray(),plans=new JSONArray();SpeechRecognizer recognizer;
  Handler handler=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){if(!p.isDestroyed()&&Phone.front&&"ASTRID".equals(p.tab)&&link!=null&&!busy&&hasPending())fetch(false);handler.postDelayed(this,4500);}};
  PhoneVoice(Phone phone){p=phone;}
@@ -34,9 +34,14 @@ final class PhoneVoice {
    if(!p.getSharedPreferences("prefs",0).getBoolean("watch",false)){p.note("Сначала разрешите свои часы в разделе Устройство");return;}
    new AlertDialog.Builder(p).setTitle("Открыть только этот сеанс сопряжённым часам?").setMessage(link.title+" · "+link.sessionId+"\nТокен ПК часам не передаётся.").setNegativeButton("Отмена",null).setPositiveButton("Разрешить",(d,w)->{watchLink=link;p.presence("love");p.render();}).show();
   });
-  p.btn(p.body,"Отключить сеанс",()->{if(watchLink==link)watchLink=null;link=null;items=new JSONArray();message="Сеанс отключён";offline=false;error=false;p.presence("shy");p.render();});
+  p.btn(p.body,"Отключить сеанс",()->{if(watchLink==link)watchLink=null;link=null;items=new JSONArray();plans=new JSONArray();message="Сеанс отключён";offline=false;error=false;p.presence("shy");p.render();});
   for(int i=0;i<items.length();i++){
     JSONObject turn=items.optJSONObject(i);if(turn==null)continue;p.body.addView(p.text(turn.optString("text"),16));p.body.addView(p.text("Статус: "+turn.optString("status"),12));JSONObject plan=turn.optJSONObject("planDraft");if(plan!=null)p.body.addView(p.text("Черновик плана: "+plan.optString("title")+" · "+plan.optString("state")+". Проверка и принятие только на ПК.",13));String answer=turn.optString("answer","");if(!answer.isEmpty())p.body.addView(p.text(answer,16));
+  }
+  if(link.remoteRunControl){
+   p.body.addView(p.text("Принятые планы этого сеанса · управление разрешено на ПК",14));
+   for(int i=0;i<plans.length();i++){JSONObject plan=plans.optJSONObject(i);if(plan==null||!plan.optBoolean("remoteControl"))continue;String state=plan.optString("state"),id=plan.optString("id");p.body.addView(p.text(plan.optString("title")+" · "+state,15));if("paused".equals(state))p.btn(p.body,"Продолжить этот план",()->controlPlan(id,"resume"));if("queued".equals(state)||"running".equals(state))p.btn(p.body,"Пауза этого плана",()->controlPlan(id,"pause"));if("paused".equals(state)||"queued".equals(state)||"running".equals(state))p.btn(p.body,"Отменить этот план",()->controlPlan(id,"cancel"));}
+   JSONArray drafts=p.db.list("VoiceDraft");for(int i=0;i<items.length();i++){JSONObject t=items.optJSONObject(i);if(t==null||!("queued".equals(t.optString("status"))||"running".equals(t.optString("status"))))continue;String tid=t.optString("clientTurnId");for(int j=0;j<drafts.length();j++){JSONObject d=drafts.optJSONObject(j);if(d!=null&&link.sessionId.equals(d.optString("parent"))&&tid.equals(d.optString("id"))){p.btn(p.body,"Отменить мой запрос "+tid.substring(0,Math.min(8,tid.length())),()->cancelTurn(tid));break;}}}
   }
   JSONArray pending=p.db.list("VoiceDraft");
   for(int i=0;i<pending.length();i++){JSONObject q=pending.optJSONObject(i);if(q==null||!link.sessionId.equals(q.optString("parent"))||"synced".equals(q.optString("state")))continue;
@@ -57,11 +62,24 @@ final class PhoneVoice {
  void failure(String label){p.runOnUiThread(()->{if(p.isDestroyed())return;busy=false;searching=false;error=true;offline=true;message=label+"; локальный черновик не удалён";p.render();});}
  void fetch(boolean explicit){
   VoiceLink current=link;if(current==null)return;if(busy){p.presence("tired");return;}busy=true;searching=explicit;p.updateFace();
-  new Thread(()->{try{JSONObject r=current.refresh();JSONArray list=r.getJSONArray("items");p.runOnUiThread(()->{
-   if(p.isDestroyed()||link!=current)return;busy=false;searching=false;offline=false;error=false;message="Получены подтверждённые состояния сеанса";items=list;if(explicit)p.presence("done");
+  new Thread(()->{try{JSONObject r=current.refresh();JSONArray list=r.getJSONArray("items"),actualPlans=current.plans();p.runOnUiThread(()->{
+   if(p.isDestroyed()||link!=current)return;busy=false;searching=false;offline=false;error=false;message="Получены подтверждённые состояния сеанса";items=list;plans=actualPlans;if(explicit)p.presence("done");
    JSONArray drafts=p.db.list("VoiceDraft");for(int i=0;i<list.length();i++){JSONObject t=list.optJSONObject(i);if(t==null)continue;String turnId=t.optString("id");if("completed".equals(t.optString("status"))&&!turnId.isEmpty()&&seenResults.add(turnId))p.presence("wow");if("completed".equals(t.optString("status"))&&!turnId.isEmpty()&&OrbitNotice.allowed(p,"agent-results")&&p.db.fresh("voice-result:"+current.sessionId+":"+turnId))OrbitNotice.post(p,"agent-results","voice-"+turnId,"Получен ответ выбранного сеанса OmniChat");for(int j=0;j<drafts.length();j++){JSONObject d=drafts.optJSONObject(j);if(d!=null&&current.sessionId.equals(d.optString("parent"))&&d.optString("id").equals(t.optString("clientTurnId"))&&d.optString("body").equals(t.optString("text")))p.db.state(d.optString("id"),"synced",0);}}
    if("ASTRID".equals(p.tab))p.render();else p.updateFace();
   });}catch(Exception e){failure("Нет подтверждения от выбранного ПК");}}).start();
+ }
+ void controlPlan(String id,String command){
+  VoiceLink current=link;if(current==null||busy||!current.remoteRunControl)return;
+  new AlertDialog.Builder(p).setTitle("Управлять только выбранным планом?").setMessage(current.title+"\n"+id+" · "+command).setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,w)->{
+   if(link!=current)return;busy=true;p.updateFace();String rid=UUID.randomUUID().toString();
+   new Thread(()->{try{JSONObject receipt=current.control(id,command,rid);p.runOnUiThread(()->{if(p.isDestroyed()||link!=current)return;busy=false;message="ПК подтвердил состояние: "+receipt.optString("state");fetch(true);});}catch(Exception e){failure("Состояние плана не подтверждено; обновите список");}}).start();
+  }).show();
+ }
+ void cancelTurn(String id){
+  VoiceLink current=link;if(current==null||busy||!current.remoteRunControl)return;
+  new AlertDialog.Builder(p).setTitle("Запросить отмену своего ответа?").setMessage(current.title+"\n"+id).setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,w)->{
+   if(link!=current)return;busy=true;p.updateFace();new Thread(()->{try{JSONObject receipt=current.cancelOwnTurn(id);p.runOnUiThread(()->{if(p.isDestroyed()||link!=current)return;busy=false;message="Подтверждён статус запроса: "+receipt.optString("status");fetch(true);});}catch(Exception e){failure("Отмена запроса не подтверждена");}}).start();
+  }).show();
  }
  void draft(String text){
   if(link==null){p.note("Сначала сопрягите сеанс");return;}EditText input=new EditText(p);input.setText(text);input.setMaxLines(6);LinearLayout fields=new LinearLayout(p);fields.setOrientation(1);fields.addView(input);CheckBox context=new CheckBox(p),plan=new CheckBox(p);context.setText("Использовать разрешённый на ПК контекст");context.setEnabled(link.contextAvailable);plan.setText("Только черновик плана; принять можно на ПК");plan.setEnabled(link.planMode);fields.addView(context);fields.addView(plan);

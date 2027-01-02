@@ -23,6 +23,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def dispatch(db, folder, request):
+    if isinstance(request,dict) and request.get('op')=='dsh_session':
+        if request.get('action') in ('status','unbind'):return {'available':False,'bound':False,'reason':'dsh_host_required'}
+        return {'error':'dsh_host_required'}
+    if isinstance(request,dict) and request.get('op')=='worker_restart':
+        return {'error':'supervised_dsh_worker_required'}
+    if isinstance(request,dict) and request.get('op')=='restore':
+        from core.application.profile_restore import handle as restore_handle
+        return restore_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='plotter':
+        from core.application.plotter_preview import handle as plotter_handle
+        return plotter_handle(db,folder,request)
     if isinstance(request,dict) and request.get('op')=='asset':
         from core.application.library import asset
         if request.get('action') not in ('stat','get','put','finish'):raise ValueError('action')

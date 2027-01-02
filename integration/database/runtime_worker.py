@@ -45,6 +45,18 @@ def iteration(folder,mode='test-worker'):
                 heartbeat(folder,mode,'completed' if result.get('worked') else 'idle',force=bool(result.get('worked')))
                 return result
 
+def requested_restart(folder):
+    # The owning host names exactly its own child. A restart is cooperative
+    # between iterations; no signals or termination of a running mutation.
+    p=Path(folder)/'worker-restart.json'
+    try:
+        info=p.lstat()
+        if p.is_symlink() or getattr(info,'st_file_attributes',0)&0x400 or info.st_size>4096:return False
+        x=json.loads(p.read_text(encoding='utf8'))
+        if x.get('pid')!=os.getpid() or not 0<=time.time()-float(x.get('at',0))<3600:return False
+        p.unlink();return True
+    except (OSError,ValueError,TypeError,AttributeError):return False
+
 def main(argv=None):
     p=argparse.ArgumentParser(description='ASTRID local profile worker (no network listener; no implicit selection)')
     p.add_argument('--profile',help='Absolute explicitly selected ASTRID data directory')
@@ -58,6 +70,8 @@ def main(argv=None):
     os.environ['ASTRID_DATA_DIR']=str(folder)
     mode='dsh-worker' if os.getenv('ASTRID_HOST_KIND')=='dsh' else 'standalone-worker'
     while True:
+        if not args.once and requested_restart(folder):
+            heartbeat(folder,mode,'restarting',force=True);return 0
         result={}
         try:
             result=iteration(folder,mode)

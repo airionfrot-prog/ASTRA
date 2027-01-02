@@ -27,6 +27,7 @@ export const sections=[
  ['Мастерская','Полевой журнал','Запись, фото и источники'],
  ['Мастерская','Файлы и веб','Общая библиотека и изолированный браузер'],
  ['Мастерская','Разработка','Код, история версий и изолированная сборка'],
+ ['Мастерская','Плоттер','Осевые линии, проверка границ и предпросмотр G-code'],
  ['Память','Общая память','Поиск, происхождение, версии и связи']
 ]
 export type Props={
@@ -85,6 +86,7 @@ export function Workspace(props:Props){
    section==='Документы'?<><FieldWorkbench profile={profile} screen="Мастерская" workMode="Создание Office"/><details className="sheet"><summary>Локальный редактор текста и HTML</summary><Studio {...panel}/></details></>:
    section==='Общая память'?<FieldWorkbench profile={profile} screen="Память"/>:
    section==='Файлы и веб'?<FieldWorkbench profile={profile} screen="Мастерская" workMode="Файлы и веб"/>:
+   section==='Плоттер'?<><FieldWorkbench profile={profile} screen="Мастерская" workMode="Плоттер"/><details className="sheet"><summary>Прежний SVG-макет</summary><button onClick={()=>props.program(5)}>Открыть прежний SVG-макет</button></details></>:
    section==='Разработка'?<FieldWorkbench profile={profile} screen="Мастерская" workMode="Код"/>:
    section==='Курсориум'||section==='Входящие'?<><FieldWorkbench profile={profile} screen="Система" focus={section==='Курсориум'?'course':'telegram'}/><details className="sheet"><summary>Ручной захват текста</summary><Studio {...panel}/></details></>:
    section==='Дисциплины'?<><FieldWorkbench profile={profile} screen="Учёба"/><details className="sheet"><summary>Локальные требования по предметам</summary><button onClick={props.study}>Локальные карточки и словарь</button><Subjects {...panel}/></details></>:

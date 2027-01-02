@@ -24,8 +24,8 @@ TOOLS={
  'plotter.start':('critical',['id'],'physical-plotter'), 'course.import':('prepare',['courseId','materials'],'local'),
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
-READS={'source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
-WRITES={'privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
+READS={'study.series.list','recording.suggestions.preview','notifications.list','source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
+WRITES={'study.series.configure','recording.suggestions.accept','notifications.read','privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
     from core.application.runtime_policy import denied
@@ -221,6 +221,9 @@ def tick(db,folder):
     # Crash recovery puts those runs in error/needs_review rather than re-applying.
     from core.application.runtime_plan import advance
     advanced=advance(db)
+    from core.application.runtime_study_series import evaluate as study_evaluate
+    from core.application.runtime_suggestions import evaluate as notification_evaluate
+    sch=study_evaluate(db);notice=notification_evaluate(db)
     nowt=now()
     recovering=db.execute("SELECT id,tool FROM rt_run WHERE state IN ('context','planning','running','checking')").fetchall()
     for i,tool in recovering:
@@ -231,7 +234,7 @@ def tick(db,folder):
     if not row:
         from core.application.runtime_flows import evaluate
         job=evaluate(db,enqueue)
-        return {'worked':bool(job or advanced),'scheduledId':job,'planId':advanced}
+        return {'worked':bool(job or advanced or sch or notice),'scheduledId':job,'planId':advanced,'studySeries':sch,'notificationsCreated':notice}
     i,tool,raw=row
     from core.application.runtime_resources import acquire,release
     ticket=None
@@ -375,6 +378,16 @@ def run_request(db,folder,q,agent=False,internal=False):
         token=txt(q.get('token'),40,True)
         return {'renewed':renew(folder,token,q.get('seconds'))} if a=='lease.renew' else {'released':release(folder,token) is None}
     if a=='scheduler.tick' and internal:return tick(db,folder)
+    if a in ('vision.image.preview','vision.image.read','vision.image.recheck'):
+        if agent or internal!=(a!='vision.image.preview'):stop('permission_denied')
+        from core.application import runtime_vision as v
+        return v.preview(db,q) if a=='vision.image.preview' else v.selected(db,q,a=='vision.image.read')
+    if a in ('study.series.list','study.series.configure','recording.suggestions.preview','recording.suggestions.accept','notifications.list','notifications.read'):
+        if agent or internal:stop('permission_denied')
+        from core.application import runtime_study_series as ss, runtime_suggestions as sug
+        if a=='study.series.list':return ss.list_configs(db)
+        if a=='study.series.configure':return ss.configure(db,q)
+        return {'recording.suggestions.preview':sug.preview,'recording.suggestions.accept':sug.accept,'notifications.list':sug.listing,'notifications.read':sug.read}[a](db,q)
     if agent:
         from core.application.runtime_policy import agent_read_gate
         agent_read_gate(db,a)

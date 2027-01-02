@@ -69,10 +69,11 @@ def privacy(db,q):
     # Preserve only an opaque asset identity deny marker, not the filename or
     # bytes. Otherwise deleting the final private row could expose its PDF
     # passages through another still-visible alias.
-    ref=json.loads(row[1]).get('assetRef')
-    if isinstance(ref,str):
-        import hashlib
-        db.execute('INSERT OR IGNORE INTO rt_state VALUES(?,?)',('forgotten-asset:'+hashlib.sha256(ref.encode()).hexdigest(),'true'))
+    meta=json.loads(row[1])
+    for ref in (meta.get('assetRef'),meta.get('photoRef'),meta.get('audioRef')):
+        if isinstance(ref,str):
+            import hashlib
+            db.execute('INSERT OR IGNORE INTO rt_state VALUES(?,?)',('forgotten-asset:'+hashlib.sha256(ref.encode()).hexdigest(),'true'))
 
     db.execute('DELETE FROM rt_fts WHERE id=?',(i,));db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
     db.execute('DELETE FROM rt_link WHERE a=? OR b=?',(i,i));db.execute('DELETE FROM rt_version WHERE id=?',(i,))

@@ -113,13 +113,13 @@ export function Station({profile,today,lessons,calendar,study,dictionary,jump,in
     case 'queue':select(2);break;
     case 'browser':select(3);break;
     case 'programs':select(4);break;
-    case 'plotter':popup('Плоттер');break;
+    case 'plotter':route('Плоттер');break;
     case 'settings':route('Настройки');break;
     default:select(0)
    }
  }
  useEffect(()=>{if(initialQuery?.trim())select(1,'',initialQuery.trim());else if(initialRoute&&initialRoute!=='home')navigate(initialRoute)},[])
- const active:FridRoute=section==='Плоттер'?'plotter':page===1?'files':page===2?'queue':page===3?'browser':page===4?'programs':page===5?(area==='Астрид'?'assistant':area==='Дисциплины'||area==='Подготовка'?'study':area==='Общая память'?'memory':area==='Доска работы'?'projects':['Настройки','Модели','Разрешения','Подключения'].includes(area)?'settings':'programs'):'home'
+ const active:FridRoute=(section==='Плоттер'||page===5&&area==='Плоттер')?'plotter':page===1?'files':page===2?'queue':page===3?'browser':page===4?'programs':page===5?(area==='Астрид'?'assistant':area==='Дисциплины'||area==='Подготовка'?'study':area==='Общая память'?'memory':area==='Доска работы'?'projects':['Настройки','Модели','Разрешения','Подключения'].includes(area)?'settings':'programs'):'home'
  const heading=page===5?area:page===1?'Материалы':page===2?'Очередь на сегодня':page===3?'Веб-закладки':page===4?'Программы':'Рабочий стол'
  function submitSearch(){const q=query.trim().toLowerCase();if(!q)return
    const m=modules.findIndex((x,i)=>i!==11&&(x[1].toLowerCase()===q||x[0].toLowerCase()===q))

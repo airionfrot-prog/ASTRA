@@ -90,4 +90,35 @@ class RelayProtocol(TestCase):
       affected=handle(db,self.folder,dict(action='voice.worker.allow',sessionId=a['id'],turnId=c['turn']['id'],lease=c['lease']),internal=True)
       self.assertFalse(affected['applied'])
     current=json.loads(self.request('/v1/conversation',None,method='GET')[1]);self.assertEqual(current['items'][0]['error'],'context_unavailable')
+ def test_scoped_run_control_and_grant_revocation(self):
+    from core.application.runtime import handle
+    def call(db,a,**kw):return handle(db,self.folder,dict(action=a,requestId=str(uuid.uuid4()),**kw))
+    with profile(self.folder) as db:
+      call(db,'model.configure',routes={'chat':[{'id':'fixture','provider':'fixture','local':True}]})
+      a=call(db,'voice.session.begin',title='Selected runs',provider='fixture')['session']
+      b=call(db,'voice.session.begin',title='Other secret session',provider='fixture')['session']
+      call(db,'voice.session.share',sessionId=a['id'],shared=True)
+      call(db,'voice.session.planMode',sessionId=a['id'],enabled=True,confirm='allow-reviewed-plan-drafts')
+      unrelated=call(db,'plan.enqueue',title='Unrelated owner plan',steps=[{'tool':'system.health','args':{}}])['plan']
+    self.r.conversation=a['id'];self.r.voice_only=True
+    status,data=self.request('/v1/conversation/runs',None,method='GET');self.assertEqual(status,200);self.assertEqual(json.loads(data)['items'],[])
+    q={'clientTurnId':str(uuid.uuid4()),'text':'Prepare a study plan','intent':'plan'}
+    self.assertEqual(self.request('/v1/conversation/turn',json.dumps(q).encode())[0],200)
+    with profile(self.folder) as db:
+      c=handle(db,self.folder,{'action':'voice.worker.claim'},internal=True)['claim'];self.assertEqual(c['session']['id'],a['id'])
+      handle(db,self.folder,dict(action='voice.worker.finish',sessionId=a['id'],turnId=c['turn']['id'],lease=c['lease'],status='completed',provider='fixture',model='fixture',plan={'title':'Reviewed fixture task','steps':[{'tool':'memory.search','args':{'query':'Anatomy'}}]}),internal=True)
+      t=call(db,'voice.turn.get',sessionId=a['id'],turnId=c['turn']['id'])['turn'];digest=t['planDraft']['digest'];prepared=call(db,'voice.plan.accept',sessionId=a['id'],turnId=c['turn']['id'],digest=digest,confirm='accept-voice-plan:'+digest);pid=prepared['planId']
+    def control(pid,cmd,rid=None):return self.request('/v1/conversation/run',json.dumps({'planId':pid,'command':cmd,'requestId':rid or str(uuid.uuid4())}).encode())
+    self.assertEqual(control(pid,'pause')[0],403)
+    with profile(self.folder) as db:call(db,'voice.session.runControl',sessionId=a['id'],enabled=True,confirm='allow-current-session-run-control')
+    report=json.loads(self.request('/v1/conversation/runs',None,method='GET')[1]);self.assertEqual([x['id'] for x in report['items']],[pid]);self.assertNotIn('Anatomy',json.dumps(report));self.assertNotIn(unrelated['id'],json.dumps(report));self.assertEqual(control(unrelated['id'],'pause')[0],403)
+    rid=str(uuid.uuid4());first=control(pid,'pause',rid);self.assertEqual(first[0],200,first);self.assertEqual(json.loads(first[1])['plan']['state'],'paused');self.assertEqual(control(pid,'pause',rid)[0],200)
+    self.assertEqual(control(pid,'resume')[0],200);self.assertEqual(control(pid,'cancel')[0],200)
+    q={'clientTurnId':str(uuid.uuid4()),'text':'Mobile request to cancel'};self.assertEqual(self.request('/v1/conversation/turn',json.dumps(q).encode())[0],200)
+    with profile(self.folder) as db:
+      owner_turn=call(db,'voice.turn.submit',sessionId=a['id'],clientTurnId=str(uuid.uuid4()),text='Owner private pending request')['turn']
+    self.assertEqual(self.request('/v1/conversation/run',json.dumps({'turnId':owner_turn['id'],'command':'cancel'}).encode())[0],403)
+    self.assertEqual(self.request('/v1/conversation/run',json.dumps({'turnId':q['clientTurnId'],'command':'cancel'}).encode())[0],200)
+    with profile(self.folder) as db:call(db,'voice.session.share',sessionId=a['id'],shared=False)
+    self.assertEqual(control(pid,'resume')[0],403);self.assertEqual(self.request('/v1/conversation/runs',None,method='GET')[0],403)
 if __name__=='__main__':main()

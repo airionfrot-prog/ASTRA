@@ -28,6 +28,12 @@ def main(raw):
         if request.get('op') in ('runtime','runtime_agent','runtime_worker'):
             from core.application.runtime import handle as runtime_handle
             value=runtime_handle(db,folder,request,agent=request['op']=='runtime_agent',internal=request['op']=='runtime_worker')
+        elif request.get('op')=='restore':
+            from core.application.profile_restore import handle as restore_handle
+            value=restore_handle(db,folder,request)
+        elif request.get('op')=='plotter':
+            from core.application.plotter_preview import handle as plotter_handle
+            value=plotter_handle(db,folder,request)
         elif request.get('op')=='assessment':
             from core.application.study_assessment import handle as assessment
             value=assessment(db,folder,request)
