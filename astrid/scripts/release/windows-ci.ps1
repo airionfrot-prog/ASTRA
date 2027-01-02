@@ -6,7 +6,8 @@ function CheckExit([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step fail
 function CheckHash($file,$hash) { $receipt=Get-FileHash -LiteralPath $file -Algorithm SHA256; if (-not $receipt -or $receipt.Hash.ToLowerInvariant() -ne $hash) { throw 'Official download digest mismatch' } }
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $repo=(Resolve-Path (Join-Path $root '..')).Path
-if ((& git -C $repo rev-parse HEAD).Trim() -ne $SourceCommit) { throw 'Unexpected source SHA' }
+$actualCommit=& git -C $repo rev-parse HEAD;CheckExit 'exact Git source revision'
+if ($actualCommit.Trim() -ne $SourceCommit) { throw 'Unexpected source SHA' }
 $work=Join-Path $env:RUNNER_TEMP "astrid-release-$SourceCommit";if(Test-Path $work){throw 'CI scratch already exists'};New-Item -ItemType Directory $work | Out-Null
 $inputs=Join-Path $work 'inputs';$wheelhouse=Join-Path $inputs 'wheelhouse';$builder=Join-Path $work 'builder';$payload=Join-Path $work 'payload';$out=Join-Path $env:GITHUB_WORKSPACE 'build-artifacts';foreach($d in @($inputs,$wheelhouse,$builder,$out)){New-Item -ItemType Directory $d | Out-Null}
 $env:PIP_DISABLE_PIP_VERSION_CHECK='1';$env:PIP_CONFIG_FILE='NUL';$env:PIP_INDEX_URL='https://pypi.org/simple';$env:PIP_EXTRA_INDEX_URL='';$env:PIP_NO_CACHE_DIR='1';$env:PYTHONDONTWRITEBYTECODE='1'
@@ -83,4 +84,12 @@ $qa=[ordered]@{sourceCommit=$SourceCommit;platform='windows-x64';compiled=true;s
 $qa|ConvertTo-Json -Depth 6|Set-Content (Join-Path $out 'WINDOWS-CI-QA.json') -Encoding utf8
 Copy-Item (Join-Path $payload 'ASTRID_RELEASE.json') $out;Copy-Item (Join-Path $inputs 'reviewed-inputs.json') $out;Copy-Item (Join-Path $inputs 'THIRD-PARTY-NOTICES.txt') $out
 Get-ChildItem $out -File|Sort-Object Name|ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }|Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+# The Actions pwsh wrapper propagates stale LASTEXITCODE from prior native
+# commands even after this script's explicit CheckExit gates and successful
+# shutdown/output. Return success only after every gate and artifact receipt.
+if (-not $nativeAlive) { throw 'Native boot gate failed' }
+foreach($required in @('WINDOWS-CI-QA.json','SHA256SUMS.txt','ASTRID-Windows-x64-unsigned-setup.exe','ASTRID-Windows-x64-portable.zip','ASTRID_RELEASE.json','reviewed-inputs.json','THIRD-PARTY-NOTICES.txt')) {
+ if (-not (Test-Path -LiteralPath (Join-Path $out $required) -PathType Leaf)) { throw 'Final verification artifact missing: '+$required }
+}
 Write-Host 'Installer+portable real native Windows smoke complete. Unsigned CI test build; not owner-machine acceptance.'
+exit 0
