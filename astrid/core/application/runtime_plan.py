@@ -27,12 +27,16 @@ def refs(val,idx,result=None):
    return out
   return {k:refs(v,idx,result) for k,v in val.items()}
  return val
-def create(db,q):
+def create(db,q,source_view=None,source_refs=None):
  from core.application.runtime import params
  from core.application.runtime_entities import context
  steps=q.get('steps')
  if not isinstance(steps,list) or not 1<=len(steps)<=MAX_STEPS:stop('invalid_plan')
- p={'id':uid(),'title':txt(q.get('title'),200,True),'steps':[],'state':'queued','created':now(),'sourceView':context(db,model=True)['view']}
+ c=context(db,model=True) if source_view is None else None
+ view=dict(source_view) if source_view is not None else c['view']
+ if source_refs is None:
+  source_refs={x['id']:x['revision'] for x in c['related']+c['sources'] if c and isinstance(x.get('id'),str) and type(x.get('revision')) is int} if c else {}
+ p={'id':uid(),'title':txt(q.get('title'),200,True),'steps':[],'state':'queued','created':now(),'sourceView':view,'contextRefs':dict(source_refs)}
  # No selected/private source text in plan history, store source IDs only.
  p['sourceView'].pop('selection',None)
  for ix,x in enumerate(steps,1):
@@ -40,7 +44,34 @@ def create(db,q):
   p['steps'].append({'tool':tool,'args':a,'runId':None,'state':'waiting'})
  save(db,p);event(db,'plan.created',p['id'],{'count':len(steps)})
  return describe(p)
+def source_scope_valid(db,p):
+ from core.application.runtime_entities import native,legacy,sensitive
+ refs=p.get('contextRefs',{})
+ for i,revision in refs.items():
+  if sensitive(db,i):return False
+  d=native(db,i) or legacy(db,i)
+  if not d or d['revision']!=revision:return False
+ return True
+def parent_scope_valid(db,parent):
+ # Explicitly follow retry ancestry; an automation ID has no plan ancestor.
+ seen=set()
+ for _ in range(12):
+  if not parent:return True
+  if parent in seen:return False
+  seen.add(parent)
+  r=db.execute('SELECT v FROM rt_state WHERE k=?',('plan:'+parent,)).fetchone()
+  if r:
+   p=json.loads(r[0]);return p['state']!='cancelled' and p.get('error') not in ('source_context_changed','source_forgotten') and source_scope_valid(db,p)
+  row=db.execute('SELECT parent FROM rt_run WHERE id=?',(parent,)).fetchone()
+  if not row:return True
+  parent=row[0]
+ return False
 def describe(p):return {k:v for k,v in p.items() if k!='steps'}|{'steps':[{k:v for k,v in s.items() if k!='args'} for s in p['steps']]}
+def model_describe(db,p):
+    d=describe(p)
+    if p.get('error')=='source_forgotten' or not source_scope_valid(db,p):
+        d['sourceView']={};d['contextRefs']={};d['title']='Поручение с недоступным источником';d['contentUnavailable']=True
+    return d
 def advance(db):
  from core.application.runtime import runget,enqueue,model_result
  r=db.execute("SELECT v FROM rt_state WHERE k LIKE 'plan:%' AND json_extract(v,'$.state') IN ('queued','running') ORDER BY json_extract(v,'$.created') LIMIT 100").fetchall()
@@ -53,9 +84,13 @@ def advance(db):
     if s['state']!=state:s['state']=state;changed=True
     if state=='completed':continue
     if state in ('error','cancelled'):p['state']=state;p['error']=job['error'] or state;changed=True
+    elif state in ('queued','waiting_approval','paused') and not source_scope_valid(db,p):
+     from core.application.runtime import control
+     s['state']=control(db,{'id':job['id'],'command':'cancel'})['state'];p.update(state='error',error='source_context_changed');changed=True
     break
    def result(i):return model_result(db,runget(db,p['steps'][i]['runId']))
    try:
+    if not source_scope_valid(db,p):stop('source_context_changed')
     a=refs(s['args'],ix,result)
     job=enqueue(db,s['tool'],a,{'source':'plan:'+p['id'],'reason':p['title']+' ('+str(ix)+'/'+str(len(p['steps']))+')'},parent=p['id'])
     s.update(runId=job['id'],state=job['state']);p['state']='running'

@@ -20,7 +20,7 @@ public class Phone extends Activity {
   Stock db; PhoneVoice voice; PhoneDrill drill;
   String tab = "Устройство";
   LinearLayout root, body;
-  TextView rec, signal; ImageView face; String lastFace=""; boolean micApproval=false;
+  TextView rec, signal; ImageView face; String lastFace="",faceReceipt=""; long faceUntil=0; boolean micApproval=false;
   Handler handler = new Handler(Looper.getMainLooper());
   Runnable tick =
       new Runnable() {
@@ -135,12 +135,13 @@ public class Phone extends Activity {
     if(req==41){if(voice!=null)voice.permissionResult(res.length>0&&res[0]==PackageManager.PERMISSION_GRANTED);return;}
     if (req == 10 && res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
       command("start");
-    else if (req == 10) note("Доступ к микрофону не предоставлен");
+    else if (req == 10) {presence("angry");note("Доступ к микрофону не предоставлен");}
     else if (req == 31 && res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
       calendarConsent();
   }
 
-  void updateFace(){ if(face==null)return; String state=MascotState.select(front,(Capture.current!=null&&!Capture.paused)||(voice!=null&&voice.listening),voice!=null&&voice.offline,voice!=null&&voice.busy,micApproval||(voice!=null&&voice.approval),!Capture.reason.isEmpty()||(voice!=null&&voice.error)); if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state)); }
+  void presence(String state){if(!MascotState.STATES.contains(state))return;faceReceipt=state;faceUntil=SystemClock.elapsedRealtime()+2600;updateFace();handler.postDelayed(this::updateFace,2630);}
+  void updateFace(){ if(face==null)return; String state=MascotState.select(front,(Capture.current!=null&&!Capture.paused)||(voice!=null&&voice.listening),voice!=null&&voice.offline,voice!=null&&voice.busy,micApproval||(voice!=null&&voice.approval),!Capture.reason.isEmpty()||(voice!=null&&voice.error),Capture.current!=null&&Capture.paused,voice!=null&&voice.hasPending()&&!voice.busy,voice!=null&&voice.searching,faceUntil>SystemClock.elapsedRealtime()?faceReceipt:""); if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state)); }
 
   void render() {
     signal = null;
@@ -156,7 +157,7 @@ public class Phone extends Activity {
             return i;
           });
     setContentView(root);
-    LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.addView(text("A S T R I D   /   O R B I T",12), new LinearLayout.LayoutParams(0,-2,1));face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);header.addView(face,new LinearLayout.LayoutParams(dp(54),dp(45)));root.addView(header);lastFace="";updateFace();
+    LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.addView(text("A S T R I D   /   O R B I T",12), new LinearLayout.LayoutParams(0,-2,1));face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);face.setOnClickListener(v->presence("wink"));header.addView(face,new LinearLayout.LayoutParams(dp(54),dp(45)));root.addView(header);lastFace="";updateFace();
     root.addView(text(tab, 29));
     ScrollView sc = new ScrollView(this);
     root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -404,7 +405,7 @@ public class Phone extends Activity {
     w.setText("Разрешить команды моих часов");
     w.setChecked(getSharedPreferences("prefs", 0).getBoolean("watch", false));
     w.setOnCheckedChangeListener(
-        (v, on) -> getSharedPreferences("prefs", 0).edit().putBoolean("watch", on).apply());
+        (v, on) -> {getSharedPreferences("prefs", 0).edit().putBoolean("watch", on).apply();presence(on?"love":"shy");});
     body.addView(w);
     if (Build.VERSION.SDK_INT >= 33
         && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)

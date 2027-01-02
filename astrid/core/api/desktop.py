@@ -27,9 +27,18 @@ def dispatch(db, folder, request):
         from core.application.library import asset
         if request.get('action') not in ('stat','get','put','finish'):raise ValueError('action')
         return asset(db,request)
+    if isinstance(request,dict) and request.get('op')=='assessment':
+        from core.application.study_assessment import handle as assessment
+        return assessment(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='browser':
+        from core.application.scoped_browser import handle as browser_handle
+        return browser_handle(db,folder,request)
+    if isinstance(request,dict) and request.get('op')=='author':
+        from core.application.office_author import handle as office_author
+        return office_author(db,request)
     if isinstance(request,dict) and request.get('op')=='project':
         from core.application.project_console import handle as project_handle
-        return project_handle(folder,request)
+        return project_handle(folder,request,db=db)
     if isinstance(request,dict) and request.get('op')=='telegram':
         from core.application.telegram_personal import handle as td_handle
         return td_handle(db,folder,request)

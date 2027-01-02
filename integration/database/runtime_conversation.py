@@ -7,6 +7,7 @@ from uuid import UUID
 import hashlib,json,secrets
 from core.application.runtime_entities import stop,txt,flag,enc,now,save,native,sensitive,integer,event
 from core.application.runtime_models import routes
+from core.application import runtime_context_windows as windows
 MAX_SESSIONS=200
 MAX_TURNS=500
 MAX_TEXT=12000
@@ -26,7 +27,7 @@ def session(db,i,remote=False):
     if not e or e['kind']!='Conversation' or not s:stop('session_not_found')
     private=sensitive(db,i)
     if remote and (private or not s['shared']):stop('session_not_shared')
-    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'])
+    return dict(id=i,title=e['title'],provider=s['provider'],capability=s['capability'],localOnly=s['localOnly'],shared=bool(s['shared'] and not private),private=private,created=e['created'],planMode=bool(s.get('planMode',False) and not private),context={k:v for k,v in windows.summary(db,i).items() if k in ('bound','available','shareWithCompanion')})
 def begin(db,q):
     rid=txt(q.get('requestId'),256,True);key='voice:begin:'+hashlib.sha256(rid.encode()).hexdigest()
     title=txt(q.get('title'),200,True);provider=txt(q.get('provider'),100,True);cap=q.get('capability','chat')
@@ -46,27 +47,47 @@ def begin(db,q):
     put(db,'voice:session:'+e['id'],dict(provider=provider,capability=cap,localOnly=local,shared=False))
     put(db,key,dict(id=e['id'],digest=digest))
     return {'session':session(db,e['id'])}
-def public_turn(t):
-    return {k:v for k,v in t.items() if k not in ('lease','leaseUntil','retryAt','sessionId','source')}
+def turn_context(db,t):
+    if not t.get('contextDigest'):return None
+    return windows.bound(db,t['sessionId'],t['contextDigest'],mobile=t['source']=='mobile')
+def visible_context(db,t,remote=False):
+    if not t.get('contextDigest'):return not t.get('forgotten')
+    try:
+        b=windows.bound(db,t['sessionId'],t['contextDigest'],mobile=remote or t['source']=='mobile')
+        return bool(b)
+    except ValueError:return False
+def public_turn(t,db=None,remote=False):
+    result={k:v for k,v in t.items() if k not in ('lease','leaseUntil','retryAt','sessionId','source','contextRefs','contextDigest')}
+    if t.get('contextDigest') or t.get('forgotten'):
+        result['contextAvailable']=bool(db is not None and visible_context(db,t,remote))
+        if remote and not result['contextAvailable']:
+            result={k:v for k,v in result.items() if k not in ('answer','text','planDraft')}
+            result.update(text='',status='error',error='context_unavailable')
+    return result
 def turn_rows(db,i):
     return [(k,json.loads(v)) for k,v in db.execute("SELECT k,v FROM rt_state WHERE k LIKE ? ORDER BY json_extract(v,'$.sequence'),k",('voice:turn:'+i+':%',))]
 def submit(db,q,remote=False):
     s=session(db,q.get('sessionId'),remote);i=s['id']
     if s['private']:stop('private_model_session_denied')
-    turn_id=uuid(q.get('clientTurnId'));text=txt(q.get('text'),MAX_TEXT,True)
+    turn_id=uuid(q.get('clientTurnId'));text=txt(q.get('text'),MAX_TEXT,True);use=flag(q.get('useContext',False));intent=q.get('intent','chat')
+    if intent not in ('chat','plan'):stop('invalid_intent')
+    if intent=='plan' and not s['planMode']:stop('plan_mode_disabled')
     key='voice:turn:'+i+':'+turn_id;old=state(db,key)
     if old:
-        if old['text']!=text:stop('request_conflict')
-        return {'turn':public_turn(old)}
+        if old.get('forgotten'):stop('source_forgotten')
+        if old['text']!=text or bool(old.get('contextDigest'))!=use or old.get('intent','chat')!=intent:stop('request_conflict')
+        return {'turn':public_turn(old,db,remote)}
     existing=turn_rows(db,i)
     if len(existing)>=MAX_TURNS:stop('turn_limit')
     if sum(t['status'] in ('queued','running') for _,t in existing)>=10:stop('queue_limit')
-    stamp=now();sequence=max((t.get('sequence',0) for _,t in existing),default=0)+1;t=dict(sequence=sequence,id=turn_id,clientTurnId=turn_id,sessionId=i,text=text,status='queued',created=stamp,updated=stamp,source='mobile' if remote else 'owner')
-    put(db,key,t);event(db,'voice.turn.queued',i);return {'turn':public_turn(t)}
-def list_turns(db,s,limit=20):
+    b=windows.bound(db,i,mobile=remote) if use else None
+    stamp=now();sequence=max((t.get('sequence',0) for _,t in existing),default=0)+1;t=dict(sequence=sequence,id=turn_id,clientTurnId=turn_id,sessionId=i,text=text,intent=intent,status='queued',created=stamp,updated=stamp,source='mobile' if remote else 'owner')
+    if b:t.update(contextDigest=b['digest'],contextRefs=b['context']['refs'],usedContext=True)
+    put(db,key,t);event(db,'voice.turn.queued',i);return {'turn':public_turn(t,db,remote)}
+def list_turns(db,s,limit=20,remote=False):
     values=[];total=0
     for _,t in reversed(turn_rows(db,s['id'])):
-        v=public_turn(t);size=len(enc(v).encode())
+        v=public_turn(t,db,remote);size=len(enc(v).encode())
         # Keep a whole message; a single large answer is retrievable by turn.get.
         if len(values)>=limit or total+size>524288 and values:break
         total+=size;values.append(v)
@@ -74,7 +95,7 @@ def list_turns(db,s,limit=20):
 def revoke(db,i,all_turns=False):
     cfg=state(db,'voice:session:'+i)
     if not cfg:return
-    cfg['shared']=False;put(db,'voice:session:'+i,cfg)
+    cfg['shared']=False;put(db,'voice:session:'+i,cfg);windows.revoke_context(db,i,all_turns)
     for key,t in turn_rows(db,i):
         if (all_turns or t['source']=='mobile') and t['status'] in ('queued','running'):
             fail(db,key,t,'session_unavailable' if all_turns else 'sharing_revoked')
@@ -105,24 +126,34 @@ def owner(db,q):
             if native(db,i,True):xs.append(session(db,i))
         return {'items':sorted(xs,key=lambda s:s['created'],reverse=True)}
     if a=='voice.session.share':return share(db,q)
+    if a=='voice.session.planMode':
+        from core.application.runtime_voice_plans import mode
+        return mode(db,q)
+    if a in ('voice.plan.accept','voice.plan.reject'):
+        from core.application.runtime_voice_plans import decide
+        return decide(db,q)
     if a=='voice.turn.submit':return submit(db,q)
+    if a=='voice.session.context':
+        s=session(db,q.get('sessionId'))
+        if s['private']:stop('private_model_session_denied')
+        return {'context':windows.bind(db,s['id'],q),'session':session(db,s['id'])}
     s=session(db,q.get('sessionId'))
     if a=='voice.turn.list':return {'items':list_turns(db,s,integer(q.get('limit',20),1,50))}
     if a=='voice.turn.get':
         t=state(db,'voice:turn:'+s['id']+':'+uuid(q.get('turnId')))
         if not t:stop('turn_not_found')
-        return {'turn':public_turn(t)}
+        return {'turn':public_turn(t,db)}
     stop('unknown_action')
 def remote(db,i,request=None):
     """Call only from scoped, authenticated HTTPS relay, never public dispatch."""
     with db:
         db.execute('BEGIN IMMEDIATE');s=session(db,i,True)
-        if request is None:return {'session':s,'items':list_turns(db,s)}
-        if not isinstance(request,dict) or set(request)!={'clientTurnId','text'}:stop('invalid')
+        if request is None:return {'session':s,'items':list_turns(db,s,remote=True)}
+        if not isinstance(request,dict) or not {'clientTurnId','text'}<=set(request) or set(request)-{'clientTurnId','text','useContext','intent'}:stop('invalid')
         return submit(db,{**request,'sessionId':s['id']},True)
 def blocked(db,t):
     e=native(db,t['sessionId'],True);cfg=state(db,'voice:session:'+t['sessionId'])
-    return not e or not cfg or sensitive(db,t['sessionId']) or (t['source']=='mobile' and not cfg['shared'])
+    return not e or not cfg or sensitive(db,t['sessionId']) or (t['source']=='mobile' and not cfg['shared']) or (t.get('intent')=='plan' and not cfg.get('planMode'))
 def fail(db,k,t,error):
     t={a:b for a,b in t.items() if a not in ('lease','leaseUntil','retryAt')}
     t.update(status='error',error=error,updated=now());put(db,k,t)
@@ -134,6 +165,7 @@ def worker(db,q):
         for k,raw in rows:
             t=json.loads(raw);i=t['sessionId']
             if blocked(db,t):fail(db,k,t,'session_unavailable');continue
+            if t.get('contextDigest') and not visible_context(db,t):fail(db,k,t,'context_stale');continue
             if t['status']=='running':
                 if t.get('leaseUntil','')<=iso:fail(db,k,t,'outcome_unknown')
                 else:running.add(i)
@@ -144,17 +176,20 @@ def worker(db,q):
             s=session(db,i);history=[];size=0
             # Only earlier completed turns in this explicit conversation.
             for _,p in reversed(turn_rows(db,i)):
-                if p['status']!='completed' or p['sequence']>=t['sequence']:continue
+                if p['status']!='completed' or p['sequence']>=t['sequence'] or not visible_context(db,p):continue
                 pair=dict(user=p['text'],assistant=p['answer']);length=len(enc(pair))
                 if size+length>9000 or len(history)>=8:break
                 size+=length;history.append(pair)
             lease=secrets.token_urlsafe(24)
             t.update(status='running',lease=lease,leaseUntil=(instant+timedelta(seconds=LEASE_SECONDS)).isoformat(timespec='milliseconds'),updated=now())
-            put(db,k,t);return dict(claim={'session':s,'turn':public_turn(t),'history':list(reversed(history)),'lease':lease})
+            put(db,k,t);b=turn_context(db,t)
+            from core.application.runtime_voice_plans import catalog
+            return dict(claim={'session':s,'turn':public_turn(t,db),'history':list(reversed(history)),'lease':lease,'context':b['context'] if b else None,'planTools':catalog(db) if t.get('intent')=='plan' else []})
         return {'claim':None}
     i=uuid(q.get('sessionId'));tid=uuid(q.get('turnId'));k='voice:turn:'+i+':'+tid;t=state(db,k)
     if not t or t['status']!='running' or not secrets.compare_digest(t.get('lease',''),txt(q.get('lease'),80,True)):stop('stale_claim')
     if blocked(db,t):fail(db,k,t,'session_unavailable');return {'applied':False}
+    if t.get('contextDigest') and not visible_context(db,t):fail(db,k,t,'context_stale');return {'applied':False}
     if a=='voice.worker.allow':return {'applied':True}
     if a!='voice.worker.finish':stop('unknown_action')
     status=q.get('status')
@@ -164,12 +199,21 @@ def worker(db,q):
     elif status=='completed':
         s=session(db,i)
         if q.get('provider')!=s['provider']:stop('provider_conflict')
-        answer=txt(q.get('answer'),MAX_ANSWER,True);model=txt(q.get('model'),200,True)
+        model=txt(q.get('model'),200,True)
+        if t.get('intent')=='plan':
+            from core.application.runtime_voice_plans import draft
+            try:p=draft(db,t,q.get('plan'))
+            except ValueError as exc:
+                fail(db,k,t,str(exc) if str(exc) in ('plan_tool_not_allowed','plan_tool_unavailable','permission_denied','private_context_denied') else 'invalid_plan');return {'applied':True}
+            t['planDraft']=p;answer='Подготовлен проект плана: '+p['title']+'. Исполнение требует проверки владельца.'
+        else:
+            if 'plan' in q:stop('plan_not_requested')
+            answer=txt(q.get('answer'),MAX_ANSWER,True)
         t={a:b for a,b in t.items() if a not in ('lease','leaseUntil','retryAt','error')}
         t.update(status='completed',answer=answer,provider=s['provider'],model=model,updated=now())
     elif status=='error':
         err=q.get('error')
-        if err not in ('no_model','invalid_answer','provider_incomplete','provider_failed','cancelled','outcome_unknown'):err='provider_failed'
+        if err not in ('no_model','invalid_answer','provider_incomplete','provider_failed','cancelled','outcome_unknown','invalid_plan','invalid_context_size'):err='provider_failed'
         fail(db,k,t,err);return {'applied':True}
     else:stop('invalid_status')
     put(db,k,t);event(db,'voice.turn.'+t['status'],i);return {'applied':True}

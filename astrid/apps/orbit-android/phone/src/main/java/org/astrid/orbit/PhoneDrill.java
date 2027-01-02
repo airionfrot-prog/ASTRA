@@ -16,7 +16,7 @@ final class PhoneDrill {
  }
  void importFile(Uri uri){try{JSONObject deck=validated(new JSONObject(new String(OrbitTransfer.read(p.getContentResolver().openInputStream(uri),128*1024),"UTF-8")));
   new AlertDialog.Builder(p).setTitle("Сохранить офлайн-колоду?").setMessage(deck.getString("subject")+" · "+deck.getJSONArray("cards").length()+" карточек. Эталоны не генерируются.").setNegativeButton("Отмена",null).setPositiveButton("Импортировать",(d,w)->{
-   try{p.db.putDrill(deck);OrbitNotice.post(p,"materials","deck-"+deck.getString("id"),"Сохранена выбранная офлайн-колода");current=null;shownId="";p.render();}catch(Exception e){p.note("Не удалось сохранить колоду");}
+   try{p.db.putDrill(deck);p.presence("wow");OrbitNotice.post(p,"materials","deck-"+deck.getString("id"),"Сохранена выбранная офлайн-колода");current=null;shownId="";p.render();}catch(Exception e){p.note("Не удалось сохранить колоду");}
   }).show();
  }catch(Exception e){p.note("Некорректный файл колоды");}}
  void display(){p.body.addView(p.text("Офлайн-повторение",21));p.btn(p.body,"Импортировать выбранную колоду",()->p.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE),42));
@@ -24,15 +24,15 @@ final class PhoneDrill {
   for(int i=0;i<decks.length();i++){JSONObject deck=decks.optJSONObject(i);if(deck==null)continue;p.btn(p.body,deck.optString("subject")+' '+deck.optJSONArray("cards").length()+" карточек",()->{current=deck;shownId="";revealed=false;p.render();});}
   if(current==null)return;String id=current.optString("id");JSONArray cards=current.optJSONArray("cards");JSONObject next=null;long earliest=Long.MAX_VALUE,now=System.currentTimeMillis();for(int i=0;i<cards.length();i++){JSONObject c=cards.optJSONObject(i);long due=p.db.drillDue(id,c.optString("id"));if(due<=now&&due<earliest){next=c;earliest=due;}}
   p.body.addView(p.text(current.optString("subject"),18));for(String label:new String[]{"Разрешить текущую колоду для часов","Отозвать колоду с часов"})p.btn(p.body,label,()->{
-   if(label.startsWith("Отозвать")){p.getSharedPreferences("prefs",0).edit().remove("watchDrillDeck").apply();p.note("Новые копии не выдаются; старую копию удалите на часах");return;}
+   if(label.startsWith("Отозвать")){p.getSharedPreferences("prefs",0).edit().remove("watchDrillDeck").apply();p.presence("shy");p.note("Новые копии не выдаются; старую копию удалите на часах");return;}
    if(!p.getSharedPreferences("prefs",0).getBoolean("watch",false)){p.note("Сначала разрешите свои часы");return;}
-   new AlertDialog.Builder(p).setTitle("Выдать до 8 карточек выбранной колоды своим часам?").setMessage(current.optString("subject")+"\nЧасы смогут хранить их офлайн.").setNegativeButton("Отмена",null).setPositiveButton("Разрешить",(d,w)->{p.getSharedPreferences("prefs",0).edit().putString("watchDrillDeck",id).apply();p.note("Колода разрешена для новых запросов часов");}).show();
+   new AlertDialog.Builder(p).setTitle("Выдать до 8 карточек выбранной колоды своим часам?").setMessage(current.optString("subject")+"\nЧасы смогут хранить их офлайн.").setNegativeButton("Отмена",null).setPositiveButton("Разрешить",(d,w)->{p.getSharedPreferences("prefs",0).edit().putString("watchDrillDeck",id).apply();p.presence("love");p.note("Колода разрешена для новых запросов часов");}).show();
   });
   if(next==null){p.body.addView(p.text("На данный момент нет карточек к повторению",15));return;}
   String cardId=next.optString("id");if(!cardId.equals(shownId)){shownId=cardId;revealed=false;}JSONObject chosen=next;
   p.body.addView(p.text(chosen.optString("question"),19));
   if(!revealed){p.btn(p.body,"Показать эталон",()->{revealed=true;p.render();});return;}
-  p.body.addView(p.text(chosen.optString("answer"),16));p.body.addView(p.text("Источник: "+chosen.optString("source"),12));for(String grade:new String[]{"Повторить","Знаю"})p.btn(p.body,grade,()->{boolean known=grade.equals("Знаю");try{p.db.reviewDrill(UUID.randomUUID().toString(),id,cardId,System.currentTimeMillis(),known);Remind.drillSchedule(p,id,cardId,p.db.drillDue(id,cardId));revealed=false;shownId="";p.render();}catch(Exception e){p.note("Повторение не сохранено");}});
+  p.body.addView(p.text(chosen.optString("answer"),16));p.body.addView(p.text("Источник: "+chosen.optString("source"),12));for(String grade:new String[]{"Повторить","Знаю"})p.btn(p.body,grade,()->{boolean known=grade.equals("Знаю");try{p.db.reviewDrill(UUID.randomUUID().toString(),id,cardId,System.currentTimeMillis(),known);Remind.drillSchedule(p,id,cardId,p.db.drillDue(id,cardId));p.presence(known?"happy":"done");revealed=false;shownId="";p.render();}catch(Exception e){p.note("Повторение не сохранено");}});
  }
  static JSONObject forWatch(Context c,Stock db)throws Exception{
   String id=c.getSharedPreferences("prefs",0).getString("watchDrillDeck","");

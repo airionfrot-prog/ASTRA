@@ -2,9 +2,13 @@
 import subprocess,shutil,time
 from core.application.runtime_entities import stop
 S={'type':'string'};O={'type':'object'};L={'type':'array'};B={'type':'boolean'};N={'type':'integer'};Q={'type':'number'}
-SPECIAL={'speed':N,'private':B,'moduleId':N,'page':{'type':'integer','minimum':1},'revision':N,'allDay':B,'pages':L,'materials':L,'widthMm':Q,'heightMm':Q,'approvedIntent':O,'courseId':{'type':['integer','string']},'limit':N,'offset':N}
-OPTS={'speech.synthesize':['language','speed'],'course.download':['subjectId','private'],'memory.search':['subjectId','projectId','personId','kind','from','to','limit','offset'],'calendar.create_event':['description','location','allDay'],'plotter.prepare_job':['widthMm','heightMm'],'telegram.send':['approvedIntent'],'photo.ocr':['lang']}
-RESULT={'attention.review':{'items':L,'date':S,'timezone':S,'truncated':B},'speech.synthesize':{'artifactId':S,'sourceId':S,'durationMs':N,'synthetic':B},
+OFFICE_SPEC={'type':'object','required':['format','title'],'additionalProperties':False,'properties':{
+ 'format':{'type':'string','enum':['docx','pptx','xlsx']},'title':S,'font':S,'palette':S,'header':S,'footer':S,
+ 'sections':{'type':'array','description':'DOCX sections: title and blocks (paragraph, table, fraction, chart)'},'slides':{'type':'array','description':'PPTX slides: title, subtitle, notes and objects (text, shape, table, chart)'},'sheets':{'type':'array','description':'XLSX sheets: name, rows, bounded formulas/tables/charts'}
+}}
+SPECIAL={'spec':OFFICE_SPEC,'sourceIds':L,'citations':L,'speed':N,'private':B,'moduleId':N,'page':{'type':'integer','minimum':1},'revision':N,'allDay':B,'pages':L,'materials':L,'widthMm':Q,'heightMm':Q,'approvedIntent':O,'courseId':{'type':['integer','string']},'limit':N,'offset':N}
+OPTS={'office.author':['citations'],'source.extract':['page','limit'],'speech.synthesize':['language','speed'],'course.download':['subjectId','private'],'memory.search':['subjectId','projectId','personId','kind','from','to','limit','offset'],'calendar.create_event':['description','location','allDay'],'plotter.prepare_job':['widthMm','heightMm'],'telegram.send':['approvedIntent'],'photo.ocr':['lang']}
+RESULT={'office.author':{'artifactId':S,'revision':N,'digest':S,'size':N,'private':B,'ownerOnly':B},'source.extract':{'items':L,'mode':S},'source.verify':{'items':L,'allVerified':B},'source.compose':{'ready':B,'sections':L},'attention.review':{'items':L,'date':S,'timezone':S,'truncated':B},'speech.synthesize':{'artifactId':S,'sourceId':S,'durationMs':N,'synthetic':B},
  'memory.search':{'items':L,'mode':S},'study.get_subject':{'entity':O},'study.find_topic':{'items':L},
  'pdf.open_page':{'target':O,'openInClient':B},'workspace.open_file':{'target':O,'openInClient':B},
  'recording.get_transcript':{'recording':O,'items':L},'note.extract':{'sourceId':S,'paragraphs':L},

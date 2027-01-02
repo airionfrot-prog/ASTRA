@@ -13,7 +13,7 @@ import java.util.*;
 import org.json.*;
 
 public class Watch extends Activity implements MessageClient.OnMessageReceivedListener {
-  TextView status; ImageView face; WatchDrill drill; String voiceSession="",voiceTitle="",voiceDraft="",voiceDraftId=""; boolean visible=false,off=false,approval=false,error=false; long lastReply=0,lastAttempt=0,pollUntil=0; String lastFace="", nodeId="";
+  TextView status; ImageView face; WatchDrill drill; String voiceSession="",voiceTitle="",voiceDraft="",voiceDraftId=""; boolean visible=false,off=false,approval=false,error=false; long lastReply=0,lastAttempt=0,pollUntil=0; String lastFace="", nodeId="",faceReceipt="",operation="";long faceUntil=0;boolean paused=false,thinking=false,planMode=false,contextAvailable=false,draftContext=false,draftPlan=false;
   LinearLayout body;
   String active = null;
   long elapsed = 0, stamp = 0;
@@ -37,7 +37,8 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
     return Math.round(n * getResources().getDisplayMetrics().density);
   }
 
-  void updateFace(){if(face==null)return;String state=MascotState.select(visible,running,off,active!=null,approval,error);if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state));}
+  void presence(String state){if(!MascotState.STATES.contains(state))return;faceReceipt=state;faceUntil=SystemClock.elapsedRealtime()+2600;updateFace();h.postDelayed(this::updateFace,2630);}
+  void updateFace(){if(face==null)return;String state=MascotState.select(visible,running,off,active!=null,approval,error,paused,thinking&&active==null,active!=null&&(operation.equals("status")||operation.endsWith("_status")||operation.equals("drill_deck")),faceUntil>SystemClock.elapsedRealtime()?faceReceipt:"");if(state.equals(lastFace))return;lastFace=state;face.setImageResource(getResources().getIdentifier("pixel_"+state,"drawable",getPackageName()));face.setContentDescription("Pixel Mini · "+MascotState.title(state));}
   void button(String t, Runnable fn) {
     Button b = new Button(this);
     b.setText(t);
@@ -60,7 +61,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
     status = new TextView(this);
     status.setTextColor(Color.WHITE);
     status.setText("ASTRID · Статус не получен");
-    body.addView(status);face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(face,new LinearLayout.LayoutParams(dp(64),dp(54)));updateFace();
+    body.addView(status);face=new ImageView(this);face.setScaleType(ImageView.ScaleType.FIT_CENTER);face.setOnClickListener(v->presence("wink"));body.addView(face,new LinearLayout.LayoutParams(dp(64),dp(54)));updateFace();
     button("Статус", () -> send("status", ""));
     button("OmniChat: выбранный сеанс",()->send("voice_status",""));
     button("OmniChat: текст",()->voiceEditor(""));
@@ -107,10 +108,10 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
     visible=false;updateFace();super.onPause();
   }
 
-  void voiceEditor(String text){if(voiceSession.isEmpty()){status.setText("Проверьте выбранный сеанс");return;}EditText input=new EditText(this);input.setText(text);input.setMaxLines(5);new AlertDialog.Builder(this).setTitle(voiceTitle).setView(input).setNegativeButton("Отмена",null).setPositiveButton("Проверить",(d,w)->{String value=input.getText().toString().trim();if(value.isEmpty()||value.length()>3500){status.setText("Запрос 1–3500 знаков");return;}String expected=voiceSession;new AlertDialog.Builder(this).setTitle("Передать в выбранный сеанс?").setMessage(voiceTitle+"\n"+value).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(v,i)->{if(!expected.equals(voiceSession))return;if(!voiceDraft.equals(value)||voiceDraftId.isEmpty())voiceDraftId=UUID.randomUUID().toString();voiceDraft=value;send("voice_turn",value);}).show();}).show();}
+  void voiceEditor(String text){if(voiceSession.isEmpty()){status.setText("Проверьте выбранный сеанс");return;}EditText input=new EditText(this);input.setText(text);input.setMaxLines(5);LinearLayout f=new LinearLayout(this);f.setOrientation(1);f.addView(input);CheckBox use=new CheckBox(this),plan=new CheckBox(this);use.setText("Контекст ПК");use.setEnabled(contextAvailable);plan.setText("Черновик плана");plan.setEnabled(planMode);f.addView(use);f.addView(plan);new AlertDialog.Builder(this).setTitle(voiceTitle).setView(f).setNegativeButton("Отмена",null).setPositiveButton("Проверить",(d,w)->{String value=input.getText().toString().trim();if(value.isEmpty()||value.length()>3500){status.setText("Запрос 1–3500 знаков");return;}String expected=voiceSession;new AlertDialog.Builder(this).setTitle("Передать в выбранный сеанс?").setMessage(voiceTitle+"\n"+value+(use.isChecked()?"\nС контекстом":"\nБез контекста")+(plan.isChecked()?"\nЧерновик плана (принятие на ПК)":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(v,i)->{if(!expected.equals(voiceSession))return;if(!voiceDraft.equals(value)||voiceDraftId.isEmpty()||draftContext!=use.isChecked()||draftPlan!=plan.isChecked())voiceDraftId=UUID.randomUUID().toString();voiceDraft=value;draftContext=use.isChecked();draftPlan=plan.isChecked();send("voice_turn",value);}).show();}).show();}
   void send(String op, String text) {
-    if(active!=null){status.setText("Предыдущий запрос ещё не подтверждён");return;}
-    lastAttempt=SystemClock.elapsedRealtime(); final String locating=UUID.randomUUID().toString();active=locating;error=false;approval=false;updateFace();
+    if(active!=null){presence("tired");status.setText("Предыдущий запрос ещё не подтверждён");return;}
+    operation=op;lastAttempt=SystemClock.elapsedRealtime(); final String locating=UUID.randomUUID().toString();active=locating;error=false;approval=false;updateFace();
     if(op.equals("start")||op.equals("stop"))pollUntil=lastAttempt+20000;
     h.postDelayed(()->{if(locating.equals(active)){active=null;running=false;off=true;updateFace();status.setText("Сопряжение не подтверждено");}},8000);
     Wearable.getNodeClient(this)
@@ -128,7 +129,7 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
               try {
                 String id = UUID.randomUUID().toString();nodeId=nodes.get(0).getId();
                 active = id;
-                JSONObject q = new JSONObject().put("id", id).put("op", op).put("text", text);if(op.equals("voice_turn"))q.put("sessionId",voiceSession).put("clientTurnId",voiceDraftId);if(op.equals("drill_sync")){try{JSONObject batch=drill.payload();q.put("deckId",batch.getString("deckId")).put("reviews",batch.getJSONArray("reviews"));}catch(Exception ex){active=null;error=true;updateFace();status.setText("Нет данных повторения");return;}}
+                JSONObject q = new JSONObject().put("id", id).put("op", op).put("text", text);if(op.equals("voice_turn"))q.put("sessionId",voiceSession).put("clientTurnId",voiceDraftId).put("useContext",draftContext).put("intent",draftPlan?"plan":"chat");if(op.equals("drill_sync")){try{JSONObject batch=drill.payload();q.put("deckId",batch.getString("deckId")).put("reviews",batch.getJSONArray("reviews"));}catch(Exception ex){active=null;error=true;updateFace();status.setText("Нет данных повторения");return;}}
                 status.setText("Ожидаю телефон…");updateFace();
                 Wearable.getMessageClient(this)
                     .sendMessage(
@@ -159,15 +160,15 @@ public class Watch extends Activity implements MessageClient.OnMessageReceivedLi
       active = null;lastReply=SystemClock.elapsedRealtime();off=false;approval=!r.has("recording") || r.optBoolean("approvalRequired");error=false;
       elapsed = r.optLong("elapsed");
       stamp = SystemClock.elapsedRealtime();
-      running = r.optBoolean("recording") && !r.optBoolean("paused");
-      if(r.has("drillDeck")&&drill!=null){try{drill.install(r.getJSONObject("drillDeck"));}catch(Exception ex){status.setText("Колода не сохранена: "+ex.getMessage());return;}}if(r.optBoolean("drillReceipt")&&drill!=null)drill.acknowledged();if(r.optBoolean("voiceError")){voiceSession="";voiceTitle="";error=true;}else if(r.has("sessionId")){String next=r.optString("sessionId");if(!next.equals(voiceSession)){voiceDraftId="";voiceDraft="";}voiceSession=next;voiceTitle=r.optString("sessionTitle");if(r.has("voiceState")&&!r.optString("voiceState").isEmpty()&&r.optString("message").startsWith("ПК подтвердил")){voiceDraftId="";voiceDraft="";}}status.setText((r.has("sessionTitle")?r.optString("sessionTitle")+": ":"")+r.optString("message"));updateFace();
+      running = r.optBoolean("recording") && !r.optBoolean("paused");paused=r.optBoolean("recording")&&r.optBoolean("paused");String voiceState=r.optString("voiceState");thinking=voiceState.equals("queued")||voiceState.equals("running");if(voiceState.equals("completed"))presence("wow");else if(r.optBoolean("voiceError")||r.optBoolean("drillError"))presence("angry");else if(!approval&&!running&&!paused)presence("done");
+      if(r.has("drillDeck")&&drill!=null){try{drill.install(r.getJSONObject("drillDeck"));}catch(Exception ex){status.setText("Колода не сохранена: "+ex.getMessage());return;}}if(r.optBoolean("drillReceipt")&&drill!=null)drill.acknowledged();if(r.optBoolean("voiceError")){voiceSession="";voiceTitle="";error=true;}else if(r.has("sessionId")){String next=r.optString("sessionId");if(!next.equals(voiceSession)){voiceDraftId="";voiceDraft="";}voiceSession=next;voiceTitle=r.optString("sessionTitle");planMode=r.optBoolean("planMode");contextAvailable=r.optBoolean("contextAvailable");if(operation.equals("voice_status")&&!next.isEmpty()&&!thinking)presence("love");if(r.has("voiceState")&&!r.optString("voiceState").isEmpty()&&r.optString("message").startsWith("ПК подтвердил")){voiceDraftId="";voiceDraft="";}}status.setText((r.has("sessionTitle")?r.optString("sessionTitle")+": ":"")+r.optString("message"));updateFace();
     } catch (JSONException ignored) {
     }
   }
 
   protected void onActivityResult(int rq, int c, Intent d) {
     super.onActivityResult(rq, c, d);
-    if(rq==6&&c==RESULT_OK&&d!=null){ArrayList<String> v=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(v!=null&&!v.isEmpty())voiceEditor(v.get(0));return;}
+    if(rq==6&&c==RESULT_OK&&d!=null){ArrayList<String> v=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(v!=null&&!v.isEmpty()){presence("talk");voiceEditor(v.get(0));}return;}
     if (rq == 5 && c == RESULT_OK && d != null) {
       ArrayList<String> r = d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
       if (r != null && !r.isEmpty())

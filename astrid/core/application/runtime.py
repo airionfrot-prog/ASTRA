@@ -9,6 +9,8 @@ from core.application.runtime_entities import (RuntimeProblem,stop,now,enc,uid,t
 
 # tool: level, args, adapter; level is set by the program, not by stored content.
 TOOLS={
+ 'office.author':('local',['spec'],'office-author'),
+ 'source.extract':('read',['sourceIds','query'],'local'), 'source.verify':('read',['citations'],'local'), 'source.compose':('prepare',['title','citations'],'local'),
  'memory.search':('read',['query'],'local'), 'study.get_subject':('read',['id'],'local'),
  'study.find_topic':('read',['query'],'local'), 'calendar.find_events':('read',['start','end','timezone'],'local'),
  'calendar.create_event':('local',['title','start','end','timezone'],'calendar'),
@@ -22,7 +24,7 @@ TOOLS={
  'plotter.start':('critical',['id'],'physical-plotter'), 'course.import':('prepare',['courseId','materials'],'local'),
  'attention.review':('read',['date','timezone'],'local'),'course.download':('external',['courseId','moduleId','fileKey'],'coursorium-session'),'course.my_grades':('external',['courseId'],'coursorium-session'),'course.sync':('external',['courseId'],'coursorium-session'),'system.health':('read',[],'local'),
  'speech.synthesize':('local',['id'],'espeak-ng'),'photo.ocr':('prepare',['id'],'tesseract'),'recording.transcribe':('local',['recordingId'],'stt-provider')}
-READS={'task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
+READS={'source.extract','source.verify','source.compose','task.series.preview','privacy.folders.get','model.prices.get','model.usage.list','permissions.list','plan.get','plan.list','catalog','context.get','entity.list','entity.get','entity.versions','entity.related','memory.search','events.list','run.list','run.get','proposal.list','system.status','recording.get_transcript','person.resolve','model.routes'}
 WRITES={'privacy.folders.set','model.prices.set','task.series.materialize','permissions.set','plan.enqueue','plan.control','automation.create','device.report','entity.forget','context.set','entity.save','entity.link','entity.delete','entity.merge','entity.restore','entity.pin','run.enqueue','run.control','proposal.prepare','proposal.resolve','recording.begin','recording.mark','recording.segment','recording.finish','recording.edit','model.configure','memory.reindex'}
 RUNSTATES={'queued','context','planning','running','checking','waiting_approval','paused','completed','error','cancelled'}
 def route_catalog(db=None):
@@ -32,7 +34,12 @@ def route_catalog(db=None):
     from core.application.runtime_voice import ready as tts_ready
     live=connector_status(db)
     from core.application.runtime_media import tiny_ready
-    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready()
+    try:
+        from core.application.office_author import dependency_status
+        office=dependency_status()
+        office_available=office.get('pptx') or office.get('xlsx')
+    except ImportError:office_available=False
+    def available(k,v):return v[2] in ('local','workspace','calendar') or k=='office.author' and office_available or k=='telegram.send' and live['telegramBot'] or k in ('course.sync','course.download','course.my_grades') and live['coursoriumReadOnly'] or k=='speech.synthesize' and tts_ready() or k=='photo.ocr' and bool(shutil.which('tesseract')) or k=='recording.transcribe' and tiny_ready()
     return {'version':1,'items':[{'name':k,'permission':v[0],'inputSchema':schema(k,v[1])[0],'outputSchema':schema(k,v[1])[1],'adapter':v[2],'available':available(k,v) and not denied(db,k,v[0]),'permissionDenied':denied(db,k,v[0]),'error':'permission_denied' if denied(db,k,v[0]) else None if available(k,v) else 'adapter_required'} for k,v in TOOLS.items()], 'entityKinds':list(KINDS.values()),'memoryKinds':sorted(MEMORIES),'runStates':sorted(RUNSTATES)}
 def params(tool,args,allow_refs=False):
     from core.application.runtime_contracts import validate
@@ -81,10 +88,16 @@ def resolve(db,q):
     if decision not in ('accept','reject') or p['status']!='pending':stop('conflict')
     if 'revision' in q and q['revision']!=p['revision']:stop('conflict')
     args=params(p['tool'],q.get('edited',p['args']));rid=p['runId']
+    if decision=='accept' and p['tool']=='office.author' and 'citations' in args:
+        from core.application.runtime_evidence import checks
+        if not checks(db,{'citations':args['citations']})['allVerified']:stop('source_context_changed')
     if decision=='accept' and p['tool']=='telegram.send':
         from core.application.runtime_connectors import telegram_intent
         if args!=p['args'] or telegram_intent(db,args)!=args.get('approvedIntent'):stop('approval_stale')
     if rid and runget(db,rid)['state']!='waiting_approval':stop('conflict')
+    if rid and decision=='accept':
+        from core.application.runtime_plan import parent_scope_valid
+        if not parent_scope_valid(db,runget(db,rid)['parent']):stop('source_context_changed')
     db.execute('UPDATE rt_proposal SET args=?,status=?,revision=revision+1 WHERE id=?',(enc(args),'accepted' if decision=='accept' else 'rejected',p['id']))
     if decision=='accept' and not rid:
         rid=enqueue(db,p['tool'],args,{},approved=True)['id'];db.execute('UPDATE rt_proposal SET run=? WHERE id=?',(rid,p['id']))
@@ -93,7 +106,7 @@ def resolve(db,q):
     event(db,'proposal.'+decision,p['id']);return dict(id=p['id'],decision=decision,run=runget(db,rid) if rid else None)
 def step(db,i,s):
     db.execute('UPDATE rt_run SET state=?,updated=? WHERE id=?',(s,now(),i));event(db,'agent.run.'+s,i)
-def perform(db,folder,tool,a):
+def perform(db,folder,tool,a,run_id=None):
     # All effects outside this database must be handled by a configured adapter.
     # No synthetic transcript or receipt. Do not retry unknown external outcomes.
     from core.application.runtime_policy import denied
@@ -123,6 +136,22 @@ def perform(db,folder,tool,a):
     if tool=='course.sync':
         from core.application.runtime_connectors import moodle
         return moodle(a,db=db)
+    if tool=='office.author':
+        # Only the already approved local run reaches this internal branch.
+        # The owner author endpoint itself remains inaccessible to agent RPC.
+        if not run_id:stop('approved_run_required')
+        from core.application.runtime_evidence import checks
+        if 'citations' in a and not checks(db,{'citations':a['citations']})['allVerified']:stop('source_context_changed')
+        try:from core.application.office_author import handle as compose
+        except ImportError:stop('adapter_required:office-author')
+        descriptor=compose(db,dict(op='author',action='compose',requestId=run_id,confirm='create-editable-local-office',spec=a['spec']))['artifact']
+        meta=dict(assetRef=descriptor['ref'],sha256=descriptor['digest'],size=descriptor['size'],mime=descriptor['mime'],format=descriptor['format'],source='office.author',interpretationVerified=False,
+                  citations=[{'sourceId':c['sourceId'],'revision':c['revision'],'digest':c['digest']} for c in a.get('citations',[])],
+                  evidenceSourceIds=list(dict.fromkeys(c['sourceId'] for c in a.get('citations',[]))))
+        # Generated document may derive from multiple explicit sources.
+        # Keep it private until owner manually promotes it to the shared library.
+        f=save(db,dict(kind='File',title=descriptor['name'],meta=meta,private=True))
+        return dict(artifactId=f['id'],revision=f['revision'],digest=descriptor['digest'],size=descriptor['size'],artifact=descriptor,private=True,ownerOnly=True)
     if adapter not in ('local','workspace','calendar'):stop('adapter_required:'+adapter)
     if tool=='memory.search':
         from core.application.runtime_models import hybrid
@@ -149,6 +178,11 @@ def perform(db,folder,tool,a):
         e=get(db,a['id']); page=integer(a.get('page',1),1,100000)
         if e['kind'] not in ('File','Artifact','Source','FileVersion'):stop('invalid_kind')
         return {'target':{'space':'workspace','documentId':e['id'],'page':page},'revision':e['revision'],'openInClient':True}
+    if tool in ('source.extract','source.verify','source.compose'):
+        from core.application import runtime_evidence as evidence
+        result={'source.extract':evidence.extract,'source.verify':evidence.checks,'source.compose':evidence.compose}[tool](db,a)
+        if tool=='source.verify':result['_citations']=a['citations']
+        return result
     if tool=='note.extract':
         d=get(db,a['sourceId']);lines=[x.strip() for x in d['body'].splitlines() if x.strip()][:12]
         if not lines:stop('no_source_text')
@@ -212,7 +246,9 @@ def tick(db,folder):
     for s in ('context','planning','running'):step(db,i,s)
     db.execute('UPDATE rt_run SET attempts=attempts+1 WHERE id=?',(i,));db.commit()
     try:
-        result=perform(db,folder,tool,json.loads(raw));enc(result)
+        from core.application.runtime_plan import parent_scope_valid
+        if not parent_scope_valid(db,runget(db,i)['parent']):stop('source_context_changed')
+        result=perform(db,folder,tool,json.loads(raw),run_id=i);enc(result)
         step(db,i,'checking')
         if not isinstance(result,(dict,list)):stop('invalid_result')
         db.execute('UPDATE rt_run SET result=?,error=NULL WHERE id=?',(enc(result),i));step(db,i,'completed')
@@ -229,6 +265,8 @@ def control(db,q):
     elif c=='pause' and s=='queued':step(db,i,'paused')
     elif c=='resume' and s=='paused':step(db,i,'queued')
     elif c=='retry' and s=='error' and r['error']!='mutation_status_unknown':
+        from core.application.runtime_plan import parent_scope_valid
+        if not parent_scope_valid(db,r['parent']):stop('source_context_changed')
         tool,raw=db.execute('SELECT tool,args FROM rt_run WHERE id=?',(i,)).fetchone();return enqueue(db,tool,json.loads(raw),q,parent=i)
     else:stop('invalid_transition')
     return runget(db,i)
@@ -290,6 +328,14 @@ def model_result(db,run):
     value=run.get('result')
     if not isinstance(value,dict):return {'verified':False}
     tool=run['tool'];base={'verified':True,'untrusted':True}
+    if tool in ('source.extract','source.verify','source.compose'):
+        from core.application.runtime_evidence import model_result as safe_evidence
+        return safe_evidence(db,tool,value)
+    if tool=='office.author':
+        f=native(db,value.get('artifactId'),True)
+        if f and f['revision']==value.get('revision') and f['meta'].get('sha256')==value.get('digest'):
+            return {**base,'ownerOnly':True,'artifactId':f['id'],'artifactAvailable':True}
+        return {**base,'contentUnavailable':True}
     if tool in ('course.my_grades','course.sync','course.download','telegram.prepare_send','telegram.send'):
         return {**base,'ownerOnly':True}
     if tool in ('pdf.open_page','workspace.open_file'):
@@ -339,13 +385,19 @@ def run_request(db,folder,q,agent=False,internal=False):
     if a.startswith('plan.'):
         from core.application import runtime_plan as rp
         if a=='plan.enqueue':return {'plan':rp.create(db,q)}
-        if a=='plan.get':return {'plan':rp.describe(rp.get(db,q.get('id')))}
+        if a=='plan.get':
+            p=rp.get(db,q.get('id'))
+            return {'plan':rp.model_describe(db,p) if agent else rp.describe(p)}
         if a=='plan.control':return {'plan':rp.control(db,q)}
         n=integer(q.get('limit',40),1,100)
         return {'items':[rp.describe(json.loads(r[0])) for r in db.execute("SELECT v FROM rt_state WHERE k LIKE 'plan:%' ORDER BY json_extract(v,'$.created') DESC LIMIT ?",(n,))]}
     if a.startswith('permissions.'):
         from core.application.runtime_policy import list_rules,settings
         return list_rules(db) if a=='permissions.list' else settings(db,q,TOOLS)
+    if a in ('source.extract','source.verify','source.compose'):
+        if agent or internal:stop('permission_denied')
+        from core.application import runtime_evidence as evidence
+        return {'source.extract':evidence.extract,'source.verify':evidence.checks,'source.compose':evidence.compose}[a](db,q)
     if a=='catalog':return route_catalog(db)
     if a.startswith('context.'):return context(db,q.get('view') if a=='context.set' else None,agent)
     if a=='entity.save':return {'entity':save(db,q.get('entity'))}
@@ -433,6 +485,12 @@ def handle(db,folder,q,agent=False,internal=False):
     The scheduler is the only path to adapters that can commit independently.
     """
     q=obj(q,196608)
+    if isinstance(q.get('action'),str) and q['action'].startswith('context.window.'):
+        if agent or internal:stop('permission_denied')
+        from core.application.runtime_context_windows import owner
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            return owner(db,q)
     if isinstance(q.get('action'),str) and q['action'].startswith('voice.'):
         from core.application.runtime_conversation import owner,worker
         if agent or internal != q['action'].startswith('voice.worker.'):stop('permission_denied')

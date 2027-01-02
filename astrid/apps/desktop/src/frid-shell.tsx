@@ -67,7 +67,7 @@ const mascotAssets:Record<PixelMiniState,string>={
 export function PixelMini({state}:{state?:PixelMiniState}){
  const initial=()=>((globalThis as any).AstridField?.presence?.current()??{state:'idle',label:'Ожидание'});const [obs,setObs]=useState<{state:PixelMiniState,label:string}>(initial);
  useEffect(()=>{const fn=(event:Event)=>setObs((event as CustomEvent).detail);window.addEventListener('astrid:presence',fn);setObs(initial());return()=>window.removeEventListener('astrid:presence',fn)},[]);
- const shown=state||obs.state;return <img className="frid-mascot" src={mascotAssets[shown]||mascotAssets.idle} data-mascot-state={shown} alt={'Маскот Pixel Mini ASTRID: '+obs.label} width="130" height="110"/>
+ const shown=state||obs.state;return <button type="button" aria-label={'Pixel Mini · '+obs.label} onClick={()=>((globalThis as any).AstridField?.presence?.observe('greet'))} style={{padding:0,border:0,background:'transparent'}}><img className="frid-mascot" src={mascotAssets[shown]||mascotAssets.idle} data-mascot-state={shown} alt={'Маскот Pixel Mini ASTRID: '+obs.label} width="130" height="110"/></button>
 }
 export function FridHome({query,changeQuery,submit,attach,assistant,recent,children}:{query:string;changeQuery:(v:string)=>void;submit:()=>void;attach:()=>void;assistant:()=>void;recent?:FridRecent;children?:React.ReactNode}){
  return <section className="frid-home" aria-label="Рабочий стол">

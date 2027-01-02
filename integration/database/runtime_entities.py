@@ -61,13 +61,15 @@ def get(db,i,owner=False):
 # project must not silently privatise unrelated documents.
 CONTENT_PARENT_FIELDS=('sourceId','recordingId','conversationId','transcriptId','fileId')
 def inherited_privacy(db,m):
-    return any(sensitive(db,i) for i in [m.get(k) for k in CONTENT_PARENT_FIELDS] if isinstance(i,str) and i)
+    many=m.get('evidenceSourceIds',[])
+    return any(sensitive(db,i) for i in [m.get(k) for k in CONTENT_PARENT_FIELDS]+(many if isinstance(many,list) else []) if isinstance(i,str) and i)
 def seal_descendants(db,parent):
     branches=' UNION '.join("SELECT e.id FROM rt_entity e JOIN descendants d ON json_extract(e.meta,'$."+k+"')=d.id" for k in CONTENT_PARENT_FIELDS)
+    branches+=" UNION SELECT e.id FROM rt_entity e JOIN json_each(e.meta,'$.evidenceSourceIds') j JOIN descendants d ON j.value=d.id WHERE json_type(e.meta,'$.evidenceSourceIds')='array'"
     rows=db.execute("WITH RECURSIVE descendants(id) AS (SELECT ? UNION "+branches+") SELECT e.id FROM descendants d JOIN rt_entity e ON e.id=d.id WHERE e.id<>? AND NOT e.deleted AND NOT e.private",(parent,parent)).fetchall()
     for (i,) in rows:
         db.execute('UPDATE rt_entity SET private=1,revision=revision+1,updated=? WHERE id=?',(now(),i))
-        db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
+        db.execute('DELETE FROM rt_vec WHERE id=?',(i,));db.execute('DELETE FROM rt_fts WHERE id=?',(i,))
         d=native(db,i,True)
         if d['kind']=='Conversation':
             from core.application.runtime_conversation import revoke
@@ -77,17 +79,37 @@ def seal_descendants(db,parent):
 def update_privacy_index(db):
     # v12 development profiles may predate the inheritance rule. This is a
     # local, idempotent data repair on open, not destructive migration.
-    if db.execute("SELECT 1 FROM rt_state WHERE k='maintenance:content-privacy-1'").fetchone():return
+    if db.execute("SELECT COUNT(*) FROM rt_state WHERE k IN ('maintenance:content-privacy-1','maintenance:content-privacy-2')").fetchone()[0]==2:return
     with db:
         for field in CONTENT_PARENT_FIELDS:
             db.execute("CREATE INDEX IF NOT EXISTS rt_ancestry_"+field+" ON rt_entity(json_extract(meta,'$."+field+"'))")
         for (i,) in db.execute("SELECT id FROM rt_entity WHERE NOT private AND NOT deleted AND json_extract(meta,'$.excluded')=1").fetchall():
             d=native(db,i,True);d['private']=True;save(db,d)
         for (i,) in db.execute("SELECT id FROM rt_entity WHERE private OR deleted").fetchall():seal_descendants(db,i)
+        # Repair bounded multi-source references already stored by a compatible
+        # producer. A source may be hidden by folder policy or forgotten marker.
+        for (i,) in db.execute("SELECT id FROM rt_entity WHERE NOT private AND NOT deleted AND json_type(meta,'$.evidenceSourceIds')='array'").fetchall():
+            d=native(db,i,True)
+            if inherited_privacy(db,d['meta']):
+                # Older metadata may not conform to the new bounded list
+                # schema. Preserve its bytes and seal locally; don't block
+                # opening an existing profile merely for data repair.
+                db.execute('UPDATE rt_entity SET private=1,revision=revision+1,updated=? WHERE id=?',(now(),i))
+                db.execute('DELETE FROM rt_fts WHERE id=?',(i,));db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
+                current=native(db,i,True)
+                if current['kind']=='Conversation':
+                    from core.application.runtime_conversation import revoke
+                    revoke(db,i,all_turns=True)
+                db.execute('INSERT INTO rt_version VALUES(?,?,?)',(i,current['revision'],enc(current)));seal_descendants(db,i)
         db.execute("INSERT OR REPLACE INTO rt_state VALUES('maintenance:content-privacy-1','true')")
+        db.execute("INSERT OR REPLACE INTO rt_state VALUES('maintenance:content-privacy-2','true')")
 def save(db,e):
     e=obj(e,170000);k=kind(e.get('kind'));title=txt(e.get('title'),300,True);body=txt(e.get('body',''),120000);m=obj(e.get('meta',{}));private=flag(e.get('private',False))
     if 'excluded' in m:flag(m['excluded'])
+    if 'evidenceSourceIds' in m:
+        many=m['evidenceSourceIds']
+        if not isinstance(many,list) or len(many)>24 or any(not isinstance(i,str) or not 1<=len(i)<=180 for i in many) or len(set(many))!=len(many):stop('invalid_evidence_ancestry')
+
     # Excluding a source is permission to omit, never a request to destroy
     # its original. Dependents remain private until their owner re-reviews them.
     private=private or m.get('excluded') is True or inherited_privacy(db,m)
@@ -180,19 +202,33 @@ def sensitive(db,i):
     if db.execute('SELECT 1 FROM rt_entity WHERE id=? AND (private=1 OR deleted=1 OR NOT ('+criteria(db,'meta')+'))',(i,)).fetchone():return True
     return bool(db.execute("""SELECT 1 FROM astrid_objects WHERE object_id=? AND (status NOT IN ('active','done') OR
         COALESCE(json_extract(payload,'$.private'),0)=1 OR COALESCE(json_extract(payload,'$.excluded'),0)=1 OR NOT ("""+criteria(db,'payload')+')) LIMIT 1',(i,)).fetchone())
-def context(db,view=None,model=False):
-    keys={'space','tab','documentId','page','selection','subjectId','eventId','taskId','personId','projectId','deviceId','private'}
+CONTEXT_KEYS={'space','tab','documentId','page','selection','subjectId','eventId','taskId','personId','projectId','deviceId','private'}
+def sanitize_view(db,view):
+    view=obj(view,10000)
+    if set(view)-CONTEXT_KEYS or not isinstance(view.get('space'),str) or view['space'].lower() not in SPACES:stop('invalid_context')
+    for k,v in view.items():
+        if k=='page':integer(v,1,1000000)
+        elif k=='private':flag(v)
+        else:txt(v,6000 if k=='selection' else 180)
+    if view.get('private') or any(sensitive(db,v) for k,v in view.items() if k.endswith('Id')):return {'space':view['space'],'private':True}
+    return dict(view)
+
+def context(db,view=None,model=False,read_view=None):
+    keys=CONTEXT_KEYS
     if view is not None:
-        view=obj(view,10000)
-        if set(view)-keys or view.get('space','').lower() not in SPACES:stop('invalid_context')
-        for k,v in view.items():
-            if k=='page':integer(v,1,1000000)
-            elif k=='private':flag(v)
-            else:txt(v,6000 if k=='selection' else 180)
-        # Don't persist a selection from private dialogs/documents.
-        if view.get('private') or any(sensitive(db,v) for k,v in view.items() if k.endswith('Id')):view={'space':view['space'],'private':True}
+        view=sanitize_view(db,view)
+        # Legacy caller intentionally takes focus; do not silently keep a
+        # different window's context active after that explicit update.
+        db.execute("DELETE FROM rt_state WHERE k='context:active-window'")
         db.execute("INSERT INTO rt_state VALUES('view',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",(enc(view),))
-    r=db.execute("SELECT v FROM rt_state WHERE k='view'").fetchone();v=json.loads(r[0]) if r else {};related=[]
+    if read_view is not None:v=dict(read_view)
+    else:
+        from core.application.runtime_context_windows import active_view
+        current=active_view(db)
+        if current is not None:v=current
+        else:
+            r=db.execute("SELECT v FROM rt_state WHERE k='view'").fetchone();v=json.loads(r[0]) if r else {}
+    related=[]
     if any(sensitive(db,i) for k,i in v.items() if k.endswith('Id')):v={'space':v.get('space'),'private':True}
     for field in sorted(keys):
         if field.endswith('Id') and v.get(field):

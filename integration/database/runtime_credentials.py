@@ -21,15 +21,19 @@ def item(db,service):
     row=db.execute('SELECT v FROM rt_state WHERE k=?',('credential:'+service,)).fetchone() if db is not None else None
     return json.loads(row[0]) if row else {'source':'environment' if environment(service).get('token') else 'none'}
 def installed():
-    try:return platform.system() in ('Windows','Darwin','Linux') and importlib.util.find_spec('keyring') is not None
+    try:
+        if platform.system()=='Windows':
+            from core.application.runtime_wincred import available
+            return available()
+        return platform.system() in ('Darwin','Linux') and importlib.util.find_spec('keyring') is not None
     except (ImportError,ValueError):return False
 def vault():
     if not installed():stop('credential_vault_unavailable')
     try:
         system=platform.system()
         if system=='Windows':
-            from keyring.backends.Windows import WinVaultKeyring
-            backend=WinVaultKeyring()
+            from core.application.runtime_wincred import WindowsCredentialVault
+            backend=WindowsCredentialVault()
         elif system=='Darwin':
             from keyring.backends.macOS import Keyring
             backend=Keyring()

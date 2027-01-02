@@ -21,9 +21,18 @@ def main(raw):
         if request.get('op') in ('runtime','runtime_agent','runtime_worker'):
             from core.application.runtime import handle as runtime_handle
             value=runtime_handle(db,folder,request,agent=request['op']=='runtime_agent',internal=request['op']=='runtime_worker')
+        elif request.get('op')=='assessment':
+            from core.application.study_assessment import handle as assessment
+            value=assessment(db,folder,request)
+        elif request.get('op')=='browser':
+            from core.application.scoped_browser import handle as browser_handle
+            value=browser_handle(db,folder,request)
+        elif request.get('op')=='author':
+            from core.application.office_author import handle as office_author
+            value=office_author(db,request)
         elif request.get('op')=='project':
             from core.application.project_console import handle as project_handle
-            value=project_handle(folder,request)
+            value=project_handle(folder,request,db=db)
         elif request.get('op')=='telegram':
             from core.application.telegram_personal import handle as td_handle
             value=td_handle(db,folder,request)

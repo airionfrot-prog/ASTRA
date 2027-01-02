@@ -1,0 +1,2 @@
+# Isolated static-form browser, not a Chromium download or reuse of a profile.
+playwright==1.62.0

@@ -88,8 +88,11 @@ def status(folder,i):
         if q['state'] in ('queued','running') and str(p) not in RUNS:
             q.update(state='interrupted',updatedAt=stamp(),error='host_restarted');write(p,q)
     return q
-def handle(folder,q):
+def handle(folder,q,db=None):
     action=q.get('action');root=root_path()
+    if isinstance(action,str) and action.startswith('sandbox_'):
+        from core.application.project_sandbox import handle as isolated
+        return isolated(db,folder,root,q)
     if action=='catalog':return {'available':root is not None,'root':str(root) if root else None,'commands':list(sorted(COMMANDS)),'scope':'readonly fixed diagnostics only','timeoutSec':TTL}
     if action=='list':
         rows=sorted(journal(folder).glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:50]

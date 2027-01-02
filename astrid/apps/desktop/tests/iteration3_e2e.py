@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
    def save(kind,title,meta=None):return rpc('entity.save',{'entity':{'kind':kind,'title':title,'meta':meta or {}},'requestId':p.evaluate('crypto.randomUUID()')})['entity']
    def shot(n):p.screenshot(path=str(out/(n+'.png')))
    # Actual local console; shell/path escape is additionally covered by Python tests.
-   get('Мастерская').click();get('Код и версии').click();inside('Локальная консоль проекта');p.get_by_label('Команда проекта').select_option('python.syntax');approve('Выполнить разрешённую команду');field.get_by_text('Проверено 1 · ошибок 1 · пропущено 0',exact=True).wait_for();field.get_by_text('SYNTAX broken.py:',exact=False).wait_for();shot('22-project-console')
+   get('Мастерская').click();get('Код и версии').click();inside('Локальная консоль проекта');p.get_by_label('Команда проекта',exact=True).select_option('python.syntax');approve('Выполнить разрешённую команду');field.get_by_text('Проверено 1 · ошибок 1 · пропущено 0',exact=True).wait_for();field.get_by_text('SYNTAX broken.py:',exact=False).wait_for();shot('22-project-console')
    get('← К мастерской').click();get('Файлы и веб').click();field.get_by_text('Официальный live browser в этом интерфейсе не обнаружен.',exact=False).wait_for();shot('23-browser-contract')
    get('← К мастерской').click();get('HTML').click();inside('Изолированный JavaScript')
    # Direct guest tests exercise executable boundary under the native CSP.

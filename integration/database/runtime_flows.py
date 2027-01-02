@@ -59,13 +59,21 @@ def privacy(db,q):
     # Only the first-party UI can perform this permanent operation (runtime_agent is denied).
     i=txt(q.get('id'),180,True)
     if q.get('confirmId')!=i:stop('confirmation_required')
-    row=db.execute('SELECT revision FROM rt_entity WHERE id=?',(i,)).fetchone()
+    row=db.execute('SELECT revision,meta FROM rt_entity WHERE id=?',(i,)).fetchone()
     if not row:stop('not_found')
     if row[0]!=q.get('revision'):stop('conflict')
     from core.application.runtime_entities import seal_descendants
     seal_descendants(db,i)
     # Opaque deny marker has no material, contacts, titles or original contents.
     db.execute('INSERT OR IGNORE INTO rt_state VALUES(?,?)',('forgotten-source:'+i,'true'))
+    # Preserve only an opaque asset identity deny marker, not the filename or
+    # bytes. Otherwise deleting the final private row could expose its PDF
+    # passages through another still-visible alias.
+    ref=json.loads(row[1]).get('assetRef')
+    if isinstance(ref,str):
+        import hashlib
+        db.execute('INSERT OR IGNORE INTO rt_state VALUES(?,?)',('forgotten-asset:'+hashlib.sha256(ref.encode()).hexdigest(),'true'))
+
     db.execute('DELETE FROM rt_fts WHERE id=?',(i,));db.execute('DELETE FROM rt_vec WHERE id=?',(i,))
     db.execute('DELETE FROM rt_link WHERE a=? OR b=?',(i,i));db.execute('DELETE FROM rt_version WHERE id=?',(i,))
     db.execute('DELETE FROM rt_event WHERE entity=?',(i,))
@@ -77,11 +85,18 @@ def privacy(db,q):
     db.execute("DELETE FROM rt_state WHERE k=? OR k='view' AND instr(v,?)>0",('rule:'+i,i))
     # A deletion must never be undone by a queued plan referring to the source.
     for key,raw in db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'plan:%' AND instr(v,?)>0",(i,)).fetchall():
-        plan=json.loads(raw);plan.update(state='cancelled',error='source_forgotten',sourceView={})
+        plan=json.loads(raw);plan.update(state='cancelled',error='source_forgotten',sourceView={},contextRefs={},title='Источник удалён')
         for step in plan.get('steps',[]):step['args']={};step['state']='cancelled'
         db.execute('UPDATE rt_state SET v=? WHERE k=?',(enc(plan),key))
     db.execute("DELETE FROM rt_state WHERE k=? OR k LIKE ? OR k LIKE 'voice:share:%' AND json_extract(v,'$.id')=?",('voice:session:'+i,'voice:turn:'+i+':%',i))
     db.execute("UPDATE rt_state SET v=? WHERE k LIKE 'voice:begin:%' AND json_extract(v,'$.id')=?",(enc({'id':i,'forgotten':True}),i))
+    for key,raw in db.execute("SELECT k,v FROM rt_state WHERE k LIKE 'voice:turn:%' AND instr(v,?)>0",(i,)).fetchall():
+        turn=json.loads(raw)
+        if i not in turn.get('contextRefs',{}) and i not in enc(turn.get('planDraft',{})) and i not in turn.get('text',''):continue
+        for field in ('answer','planDraft','lease','leaseUntil','retryAt','contextRefs','contextDigest'):turn.pop(field,None)
+        turn.update(text='',status='error',error='source_forgotten',forgotten=True,updated=now())
+        db.execute('UPDATE rt_state SET v=? WHERE k=?',(enc(turn),key))
+    db.execute("DELETE FROM rt_state WHERE (k LIKE 'context:window:%' OR k LIKE 'voice:context:%' OR k LIKE 'voice:context-request:%' OR k LIKE 'voice:plan-mode:%' OR k LIKE 'voice:plan-decision:%') AND instr(v,?)>0",(i,))
     db.execute('DELETE FROM rt_entity WHERE id=?',(i,))
     event(db,'privacy.forgotten');return {'forgotten':True,'originalExternalFileRemoved':False}
 

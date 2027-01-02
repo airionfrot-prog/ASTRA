@@ -35,3 +35,15 @@ class DerivedPrivacy(unittest.TestCase):
     with profile(f) as db:
      self.assertTrue(native(db,child['id'],True)['private']);self.assertEqual(native(db,child['id'],True)['revision'],2)
      self.assertEqual(search(db,{'query':'секретныйкадр'})['items'],[])
+
+ def test_multi_source_evidence_inherits_any_hidden_parent(self):
+  with tempfile.TemporaryDirectory() as d,profile(Path(d)) as db:
+   a=save(db,dict(kind='Source',title='First reference',body='shared alpha'))
+   b=save(db,dict(kind='Source',title='Second reference',body='shared beta'))
+   q=save(db,dict(kind='Question',title='Derived question',body='fixture derivative',meta={'evidenceSourceIds':[a['id'],b['id']]}))
+   review=save(db,dict(kind='Review',title='Derived assessment',body='fixture derivative',meta={'sourceId':q['id'],'evidenceSourceIds':[a['id'],b['id']]}))
+   b['private']=True;save(db,b)
+   self.assertTrue(native(db,q['id'],True)['private']);self.assertTrue(native(db,review['id'],True)['private'])
+   self.assertFalse(native(db,a['id'],True)['private'])
+   self.assertEqual(search(db,{'query':'fixture derivative'})['items'],[])
+   again=save(db,dict(kind='Note',title='New derivative',meta={'evidenceSourceIds':[a['id'],b['id']]}));self.assertTrue(again['private'])

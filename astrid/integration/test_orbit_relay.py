@@ -63,4 +63,31 @@ class RelayProtocol(TestCase):
     with profile(self.folder) as db:call(db,'voice.session.share',sessionId=a['id'],shared=False)
     self.assertEqual(self.request('/v1/conversation',None,method='GET')[0],403)
     self.assertEqual(self.request('/v1/conversation/turn',json.dumps(q).encode())[0],400)
+ def test_companion_context_and_plan_scope(self):
+    from core.application.runtime import handle
+    from core.application.runtime_entities import save
+    def call(db,a,**kw):return handle(db,self.folder,dict(action=a,requestId=str(uuid.uuid4()),**kw))
+    with profile(self.folder) as db:
+      call(db,'model.configure',routes={'chat':[{'id':'fixture','provider':'fixture','local':True}]})
+      a=call(db,'voice.session.begin',title='Paired context',provider='fixture')['session']
+      call(db,'voice.session.share',sessionId=a['id'],shared=True)
+      with db:source=save(db,dict(kind='Note',title='QA reviewed source',body='Fixture exact current window evidence'))
+      w=call(db,'context.window.set',windowId=str(uuid.uuid4()),kind='desktop',view={'space':'workspace','documentId':source['id'],'selection':'Fixture exact current window evidence'},activate=True)['window']
+      preview=call(db,'context.window.get',windowId=w['id'])
+      call(db,'voice.session.context',sessionId=a['id'],windowId=w['id'],windowRevision=w['revision'],contextDigest=preview['contextDigest'],shareWithCompanion=True,confirm='bind-current-window-context')
+    self.r.conversation=a['id'];self.r.voice_only=True
+    q={'clientTurnId':str(uuid.uuid4()),'text':'Prepare a scoped plan','useContext':True,'intent':'plan'}
+    self.assertEqual(self.request('/v1/conversation/turn',json.dumps(q).encode())[0],400)
+    with profile(self.folder) as db:call(db,'voice.session.planMode',sessionId=a['id'],enabled=True,confirm='allow-reviewed-plan-drafts')
+    status,data=self.request('/v1/conversation/turn',json.dumps(q).encode());self.assertEqual(status,200,data)
+    result=json.loads(data)['turn'];self.assertTrue(result['usedContext']);self.assertEqual(result['intent'],'plan');self.assertNotIn('Fixture exact current window evidence',data.decode())
+    self.assertEqual(self.request('/v1/conversation/turn',json.dumps({**q,'confirm':'fake-owner-accept'}).encode())[0],400)
+    self.assertEqual(self.request('/v1/conversation/plan/accept',json.dumps(q).encode())[0],403)
+    with profile(self.folder) as db:
+      c=handle(db,self.folder,{'action':'voice.worker.claim'},internal=True)['claim'];self.assertIn('Fixture exact current window evidence',str(c['context']))
+      self.assertEqual(c['turn']['intent'],'plan')
+      call(db,'voice.session.context',sessionId=a['id'],clear=True)
+      affected=handle(db,self.folder,dict(action='voice.worker.allow',sessionId=a['id'],turnId=c['turn']['id'],lease=c['lease']),internal=True)
+      self.assertFalse(affected['applied'])
+    current=json.loads(self.request('/v1/conversation',None,method='GET')[1]);self.assertEqual(current['items'][0]['error'],'context_unavailable')
 if __name__=='__main__':main()
